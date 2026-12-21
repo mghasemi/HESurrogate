@@ -16,20 +16,20 @@ from pathlib import Path
 
 import numpy as np
 import torch
-
-warnings.filterwarnings("ignore")
-
-from sklearn.datasets import load_breast_cancer
-from sklearn.metrics import accuracy_score
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
-
 from concrete.ml.sklearn import (
     DecisionTreeClassifier,
     LogisticRegression,
     XGBClassifier,
 )
 from concrete.ml.torch.compile import compile_torch_model
+from sklearn.datasets import load_breast_cancer
+from sklearn.metrics import accuracy_score
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+
+# Kept after the imports: ruff's E402 forbids statements between import blocks, and the
+# deprecation noise this suppresses is emitted at *call* time, not at import time.
+warnings.filterwarnings("ignore")
 
 OUT = Path(__file__).with_suffix(".json")
 RESULTS: list[dict] = []
@@ -66,14 +66,24 @@ for name, factory in [
 ]:
     try:
         model = factory()
-        t0 = time.perf_counter(); model.fit(X_tr_s, y_tr); fit_s = time.perf_counter() - t0
-        t0 = time.perf_counter(); circuit = model.compile(X_tr_s); comp_s = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        model.fit(X_tr_s, y_tr)
+        fit_s = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        circuit = model.compile(X_tr_s)
+        comp_s = time.perf_counter() - t0
         record(name, "sklearn", fit_s, comp_s,
                bits=circuit.graph.maximum_integer_bit_width(), p_error=circuit.p_error,
                acc_clear=accuracy_score(y_te, model.predict(X_te_s, fhe="disable")),
                acc_sim=accuracy_score(y_te, model.predict(X_te_s, fhe="simulate")))
     except Exception as exc:  # noqa: BLE001 - benchmark
-        record(name, "sklearn", float("nan"), None, note=f"FAILED {type(exc).__name__}: {str(exc)[:60]}")
+        record(
+            name,
+            "sklearn",
+            float("nan"),
+            None,
+            note=f"FAILED {type(exc).__name__}: {str(exc)[:60]}",
+        )
 
 
 # ------------------------------------------------------- torch MLP (PTQ, P1.3 territory)
@@ -130,7 +140,13 @@ for nb, rt in [(4, None), (8, None), (4, {"n_bits": 6, "method": "approximate"})
                acc_clear=accuracy_score(y_te, np.asarray(clear).argmax(1)),
                acc_sim=accuracy_score(y_te, np.asarray(sim).argmax(1)))
     except Exception as exc:  # noqa: BLE001 - benchmark
-        record(label, "torch", mlp_fit_s, None, note=f"FAILED {type(exc).__name__}: {str(exc)[:60]}")
+        record(
+            label,
+            "torch",
+            mlp_fit_s,
+            None,
+            note=f"FAILED {type(exc).__name__}: {str(exc)[:60]}",
+        )
 
 OUT.write_text(json.dumps({"dataset": "breast_cancer", "results": RESULTS}, indent=2))
 print(f"\nwrote {OUT}")
