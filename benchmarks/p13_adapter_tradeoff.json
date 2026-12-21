@@ -1,0 +1,93 @@
+{
+  "dataset": "breast_cancer",
+  "results": [
+    {
+      "model": "LogisticRegression n_bits=4",
+      "family": "sklearn",
+      "fit_s": 0.028,
+      "compile_s": 0.077,
+      "bits": 11,
+      "p_error": 6.77e-13,
+      "acc_clear": 0.9415,
+      "acc_simulate": 0.9415,
+      "note": ""
+    },
+    {
+      "model": "LogisticRegression n_bits=8",
+      "family": "sklearn",
+      "fit_s": 0.013,
+      "compile_s": 0.072,
+      "bits": 19,
+      "p_error": 6.47e-13,
+      "acc_clear": 0.9591,
+      "acc_simulate": 0.9591,
+      "note": ""
+    },
+    {
+      "model": "DecisionTree n_bits=4 d=3",
+      "family": "sklearn",
+      "fit_s": 0.056,
+      "compile_s": 0.463,
+      "bits": 6,
+      "p_error": 8.7e-13,
+      "acc_clear": 0.9357,
+      "acc_simulate": 0.9357,
+      "note": ""
+    },
+    {
+      "model": "XGB n_bits=4 5x3",
+      "family": "sklearn",
+      "fit_s": 0.157,
+      "compile_s": 0.485,
+      "bits": 6,
+      "p_error": 8.7e-13,
+      "acc_clear": 0.9357,
+      "acc_simulate": 0.9357,
+      "note": ""
+    },
+    {
+      "model": "torch MLP 16h (float, no FHE)",
+      "family": "torch",
+      "fit_s": 0.969,
+      "compile_s": null,
+      "bits": null,
+      "p_error": null,
+      "acc_clear": 0.9591,
+      "acc_simulate": null,
+      "note": "upper bound before quantisation"
+    },
+    {
+      "model": "torch MLP 16h n_bits=4",
+      "family": "torch",
+      "fit_s": 0.969,
+      "compile_s": 0.287,
+      "bits": 10,
+      "p_error": 6.67e-13,
+      "acc_clear": 0.9415,
+      "acc_simulate": 0.9415,
+      "note": ""
+    },
+    {
+      "model": "torch MLP 16h n_bits=8",
+      "family": "torch",
+      "fit_s": 0.969,
+      "compile_s": null,
+      "bits": null,
+      "p_error": null,
+      "acc_clear": null,
+      "acc_simulate": null,
+      "note": "FAILED RuntimeError: Function you are trying to compile cannot be compiled\n\n%0 = "
+    },
+    {
+      "model": "torch MLP 16h n_bits=4 rt=6",
+      "family": "torch",
+      "fit_s": 0.969,
+      "compile_s": 0.171,
+      "bits": 10,
+      "p_error": 7.01e-13,
+      "acc_clear": 0.9415,
+      "acc_simulate": 0.9357,
+      "note": ""
+    }
+  ]
+}
