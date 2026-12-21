@@ -67,6 +67,32 @@ cryptographic parameters would be shaped by the data used to report the score.
 | P2.4 | `circuit_profile()` (traced op counts, bits, p_error) + constrained/scalarised objective factory | `hesurrogate/core/objective.py` |
 | P2.5 | `FHESurrogateSearch(SurrogateRandomCV)` with FHE defaults + `to_audit_dict()["fhe"]` block; EOA/AML structure validation | `hesurrogate/core/search.py` |
 
+## Finding that changed P2.1 — `rounding_threshold_bits` is not universal
+
+Measured while wiring P2.2: `concrete.ml.sklearn` estimators' `compile()` accepts
+`configuration, ciphertext_format, artifacts, show_mlir, p_error, global_p_error, verbose, device`
+— **no `rounding_threshold_bits`**. The knob exists only on `concrete.ml.torch.compile`
+(`compile_torch_model`, `compile_brevitas_qat_model`, `compile_onnx_model`), i.e. it belongs to the
+Phase 1.3 adapters, not to the sklearn catalogue.
+
+Consequences, all now enforced in code:
+
+- `FHEParameterSpace.rounding_bits` defaults to `(None,)`; widening it is an explicit act for
+  adapter-backed pipelines.
+- `SplitFHEPipeline.supports_rounding_threshold_bits()` introspects the terminal estimator, and
+  `compile(rounding_threshold_bits=…)` raises a `ValueError` naming where the knob *does* live instead
+  of letting a `TypeError` escape from inside Concrete.
+- `FHEScoringPipeline` records that rejection as trial telemetry (`fhe_failure_`, `fhe_mode_ =
+  "clear_fallback"`), so a mis-specified space costs trials rather than aborting the search.
+
+## Failure policy (P2.3, landed with P2.2)
+
+A candidate whose circuit cannot compile does not raise: `FHEScoringPipeline.fit` catches it, records
+`fhe_failure_` (exception summary), sets `fhe_mode_ = "clear_fallback"`, and still returns plaintext
+predictions so the fold yields a finite score. The scorer (P2.4) rejects on the recorded telemetry.
+This is deliberate: an exception here would surface as an unexplained `nan`, and a silent plaintext
+fallback that scored like a clean candidate would be worse than either.
+
 ## Non-negotiable rules (inherited from AGENTS.md)
 
 1. `predict()` stays plaintext by default; only `FHEScoringPipeline` opts into simulation, and its
