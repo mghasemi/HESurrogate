@@ -88,9 +88,10 @@ class FHESurrogateSearch(SurrogateRandomCV):
             and with worker processes the per-fold circuit telemetry cannot come back to
             the parent, which the audit block then reports as incomplete.
 
-    Attributes (after ``fit``):
-        objective_: The :class:`FHEObjective` actually used.
-        params_merged_, forbidden_merged_: The spaces handed to the search.
+    Attributes:
+        objective_: The :class:`FHEObjective` actually used (set by ``fit``).
+        params_merged_: The parameter space handed to the search (set by ``fit``).
+        forbidden_merged_: The structural rules handed to the search (set by ``fit``).
     """
 
     def __init__(

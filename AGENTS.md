@@ -115,6 +115,31 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
   (client / server / plaintext-search) and which `fhe=` mode they use.
 - Type hints on public APIs; `ruff check .` must stay clean (line length 100).
 
+## Documentation contract
+
+The docs build is part of the gate, not a release chore. Sphinx + MyST renders the same
+Markdown files that are read in the repo, and `-W` makes warnings fatal in CI and on Read
+the Docs.
+
+- Build: `env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs
+  docs/_build/html` after `pip install -r requirements-docs.txt`. Read the Docs uses
+  `.readthedocs.yaml` (`fail_on_warning: true`).
+- **Every phase lands a design note** at `docs/phase<N>-design.md` and one entry in the
+  toctree in `docs/index.md`. Skeleton: why the stage exists → decisions (chosen and
+  rejected) → a *measured* table → deliberate non-goals → honest gaps. Numbers come from a
+  run you did, never from the plan's prose.
+- **The API reference is generated**, one autosummary page per module from
+  `docs/api/index.md`; never hand-write an API page. Adding a public module means adding
+  one line there. `docs/api/_generated/` is build output (git-ignored).
+- Docstrings are Google style (`Args:`/`Returns:`/`Raises:`/`Attributes:`), napoleon
+  converts them, and attribute names ending in `_` render as `:ivar:` fields (a definition
+  list would read the underscore as a reST reference).
+- `import hesurrogate` must stay free of `concrete`/`torch` **for the docs too**: `docs/conf.py`
+  mocks whichever lazy backend is missing, so Read the Docs renders the reference without a
+  compiled-concrete wheel. A module-scope FHE import breaks both CI and the docs build.
+- No timing or PBS-count claims in docstrings; those belong in the design note with the
+  measurement attached.
+
 ## Git conventions
 
 - Commit per meaningful milestone; never leave a day of work uncommitted.

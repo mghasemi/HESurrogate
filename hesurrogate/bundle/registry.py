@@ -66,9 +66,11 @@ class HEModelRegistry(ModelRegistry):
     # ------------------------------------------------------------------ helpers
     @property
     def host_target(self) -> dict[str, str]:
+        """The ``os``/``arch``/``device`` a circuit must match to run on this host."""
         return target_hardware(self.device)
 
     def bundle_path(self, task_name: str, model_version: str) -> Path:
+        """Directory of one registered ``.hebundle`` version."""
         return self.root / task_name / f"{model_version}{BUNDLE_SUFFIX}"
 
     def version_target(self, task_name: str, model_version: str) -> dict[str, Any] | None:

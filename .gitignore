@@ -67,6 +67,12 @@ calibration/
 *.pkl
 .hesurrogate-checkpoints/
 
+# ---- Documentation build output ----
+# `docs/_build/` is the rendered site; `docs/api/_generated/` holds the autosummary
+# stubs, regenerated from the docstrings on every build (never edit them by hand).
+docs/_build/
+docs/api/_generated/
+
 # ---- Notebook / experiment byproducts ----
 .ipynb_checkpoints/
 *.nbconvert.ipynb

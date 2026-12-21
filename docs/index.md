@@ -1,0 +1,132 @@
+# HESurrogate
+
+**An FHE-aware analogue of SKSurrogate**: surrogate-assisted hyperparameter search and
+reproducible packaging for models that **Concrete ML** can compile to Fully Homomorphic
+Encryption circuits.
+
+HESurrogate keeps SKSurrogate's optimisation core — surrogate-assisted random search,
+`EOA`/`AML` pipeline evolution, schema-v2 manifests, bundles, diagnostics — and re-targets
+it at the one thing a plain `sklearn` search cannot give you: a model whose inference runs
+on an encrypted server without the server ever seeing the features.
+
+```{toctree}
+:hidden:
+:maxdepth: 2
+
+architecture
+phase1-3-design
+phase2-design
+phase3-design
+phase4-design
+api/index
+vikunja-tracking
+docs-guide
+```
+
+## What makes this different from "SKSurrogate with another estimator"
+
+FHE does not merely slow a model down; it changes what is computable.
+
+* **Quantisation is not a rounding detail.** Inputs and weights become integers, and the
+  accumulator's bit-width is a hard budget. A search that ignores it optimises a model that
+  will not compile.
+* **Programmable bootstrapping is not free.** A tree's comparison chain is a sequence of
+  PBS operations; a deeper ensemble is a larger circuit with a larger error budget.
+* **The pipeline splits at the boundary.** Preprocessing stays on the client in plaintext;
+  only the terminal estimator becomes a circuit. Nothing else may cross.
+* **Simulation is not encryption.** `fhe="simulate"` replays the compiled circuit; it is not
+  an encrypted execution. Every number HESurrogate reports says which of the three it is.
+
+## Quick start
+
+```bash
+# CPython 3.11 is required: concrete-ml 1.9 declares >=3.8.1,<3.13
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+uv pip install --python .venv/bin/python -e . --no-deps
+```
+
+Fit, compile, and see the two different claims:
+
+```python
+import numpy as np
+from sklearn.preprocessing import StandardScaler
+
+from hesurrogate.adapters import get_fhe_estimator
+from hesurrogate.core.split import SplitFHEPipeline
+
+X = np.vstack([np.random.default_rng(0).normal(0, 1, (40, 4)),
+               np.random.default_rng(1).normal(3, 1, (40, 4))])
+y = np.array([0] * 40 + [1] * 40)
+
+pipeline = SplitFHEPipeline(
+    [
+        ("scaler", StandardScaler()),
+        ("estimator", get_fhe_estimator("LogisticRegression", n_bits=4, max_iter=200)),
+    ]
+).fit(X, y)
+
+clear = pipeline.predict_clear(X)        # plaintext, unquantised
+pipeline.compile(X)                      # calibration inputset -> circuit
+simulated = pipeline.predict_simulate(X)  # quantised + PBS noise, still not encrypted
+print(pipeline.fhe_summary()["max_integer_bit_width"])
+```
+
+Search over the FHE half of the space, with circuit budgets enforced:
+
+```python
+from hesurrogate.core.evaluation import FHEScoringPipeline
+from hesurrogate.core.search import FHESurrogateSearch
+
+search = FHESurrogateSearch(
+    estimator=FHEScoringPipeline(pipeline),
+    max_iter=5,
+    min_evals=3,
+    cv=3,
+    max_bit_width=24,      # reject candidates that overflow the accumulator
+    random_state=0,
+).fit(X, y)
+
+audit = search.to_audit_dict()
+audit["fhe"]["best"]["profile"]["programmable_bootstrap_count"]
+```
+
+Turn the tuned model into a verified, packageable artifact:
+
+```python
+from hesurrogate.compiler import FHECompilerStage
+from hesurrogate.bundle import HEModelBundle, load_he_bundle, save_he_bundle
+
+stage_result = FHECompilerStage().run(pipeline, X, X[:3], reference=X)
+assert stage_result.passed
+
+save_he_bundle(HEModelBundle(pipeline=pipeline, task_name="toy", stage=stage_result),
+               "build/toy.hebundle")
+loaded = load_he_bundle("build/toy.hebundle")     # checksums verified, circuit not loaded
+```
+
+## Where to read next
+
+| Page | What it answers |
+| :--- | :--- |
+| {doc}`architecture` | the invariants, the client/server boundary, the three claims, test tiers |
+| {doc}`phase2-design` | how FHE hyperparameters are searched, profiled and penalised |
+| {doc}`phase3-design` | calibration coverage, compilation, the verification gate |
+| {doc}`phase4-design` | bundle layout, provenance, the architecture-gated registry |
+| {doc}`phase1-3-design` | torch / Brevitas-QAT / ONNX adapters |
+| {doc}`api/index` | per-module API reference (generated from the docstrings) |
+| {doc}`vikunja-tracking` | how the plan maps to tracked tasks |
+| {doc}`docs-guide` | how to write and build these pages |
+
+## Install tiers
+
+| File | Contents |
+| :--- | :--- |
+| `requirements-core.txt` | the pinned FHE stack (`concrete-ml==1.9.0`, `concrete-python==2.10.0`, `SKSurrogate`) |
+| `requirements-dev.txt` | core + pytest/ruff tooling |
+| `requirements-docs.txt` | Sphinx stack + the import surface `autodoc` needs (no FHE binary) |
+| `requirements.lock.txt` | the verified transitive freeze |
+
+`concrete-python` ships x86_64 Linux wheels only, so compiled circuits are
+`linux/amd64` here; `arm64` is blocked upstream and the registry refuses to promote a
+circuit across architectures rather than warning about it.

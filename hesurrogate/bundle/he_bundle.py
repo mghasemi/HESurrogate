@@ -13,8 +13,8 @@ receive *different* artifacts, produced by ``FHEModelDev.save()``, and the circu
 └── <name>.hebundle.manifest.json    schema-v2 manifest: per-artifact SHA-256 + provenance
 ```
 
-Why ``quantized_model.joblib`` is part of the layout (an addition to §4.1's list)
-------------------------------------------------------------------------------
+Why the bundle also stores the quantised model
+----------------------------------------------
 §4.4 asks for an "automated re-compilation hook from the saved quantized model + calibration
 fingerprint". That hook is only honest if the quantised model is actually saved: a compiled
 ``concrete.fhe.Circuit`` holds ctypes pointers and cannot be pickled (measured:
@@ -197,6 +197,7 @@ class HEModelBundle:
     # ------------------------------------------------------------------ helpers
     @property
     def estimator_name(self) -> str:
+        """Class name of the server-side terminal estimator."""
         return type(self.pipeline.fhe_estimator).__name__
 
     @property
@@ -212,6 +213,7 @@ class HEModelBundle:
         }
 
     def provenance(self) -> dict[str, Any]:
+        """The ``configuration["fhe"]`` block the manifest records (JSON-safe)."""
         return fhe_provenance(self.pipeline, self.stage)
 
     # --------------------------------------------------------------------- save
@@ -403,6 +405,7 @@ class HEModelBundle:
 
     # -------------------------------------------------------------------- info
     def to_dict(self) -> dict[str, Any]:
+        """JSON-safe summary of the bundle: identity, schema, metrics and provenance."""
         return {
             "bundle_format_version": BUNDLE_FORMAT_VERSION,
             "task_name": self.task_name or self.estimator_name,

@@ -78,21 +78,20 @@ class SplitFHEPipeline(Pipeline):
         memory: Forwarded to :class:`sklearn.pipeline.Pipeline`.
         verbose: Forwarded to :class:`sklearn.pipeline.Pipeline`.
 
-    Attributes (set by :meth:`fit`):
-        n_features_client_: Number of input features (before preprocessing). This
-            mirrors sklearn's ``n_features_in_``, which is a read-only Pipeline
-            property forwarding the first step's record.
+    Attributes:
+        n_features_client_: Number of input features before preprocessing (set by
+            ``fit``). It mirrors sklearn's ``n_features_in_``, which is a read-only
+            Pipeline property forwarding the first step's record.
         client_feature_names_: Column names when ``X`` was a DataFrame, else ``None``.
             (sklearn's ``feature_names_in_`` is a read-only Pipeline property that
-            forwards the first step's record; this attribute is the schema the
-            boundary check enforces.)
+            forwards the first step's record; this attribute is the schema the boundary
+            check enforces.)
         n_features_transformed_: Width of the array entering the circuit.
-        fhe_inputset_summary_: Per-column min/max of the transformed training data,
-            the cheapest possible overflow warning (Phase 3 does the thorough check).
-
-    Attributes (set by :meth:`compile`):
-        fhe_circuit_: The compiled :class:`concrete.fhe.Circuit`.
-        calibration_n_rows_, calibration_fingerprint_: Provenance of the inputset.
+        fhe_inputset_summary_: Per-column min/max of the transformed training data, the
+            cheapest possible overflow warning (Phase 3 does the thorough check).
+        fhe_circuit_: The compiled circuit (set by ``compile``).
+        calibration_n_rows_: Rows of the calibration inputset (set by ``compile``).
+        calibration_fingerprint_: SHA-256 of that inputset (set by ``compile``).
         compile_params_: Keyword arguments actually used, for manifest round-tripping.
     """
 

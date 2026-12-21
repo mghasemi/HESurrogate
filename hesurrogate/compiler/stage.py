@@ -91,6 +91,7 @@ class CalibrationReport:
     ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
+        """JSON-safe report, stored verbatim in the Phase 4 manifest."""
         return {
             "n_rows": self.n_rows,
             "n_features": self.n_features,
@@ -117,6 +118,7 @@ class CompilationResult:
     error: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
+        """JSON-safe report: compile cost, circuit profile, artifacts, error."""
         return {
             "is_compiled": self.is_compiled,
             "seconds": self.seconds,
@@ -149,6 +151,7 @@ class VerificationReport:
     encrypted: bool = False
 
     def to_dict(self) -> dict[str, Any]:
+        """JSON-safe report: every comparison, its tolerance and the verdict."""
         return {
             "n_rows": self.n_rows,
             "comparisons": self.comparisons,
@@ -168,11 +171,13 @@ class StageResult:
 
     @property
     def passed(self) -> bool:
+        """Whether calibration, compilation and (when run) verification all succeeded."""
         return self.calibration.ok and self.compilation.is_compiled and (
             self.verification is None or self.verification.passed
         )
 
     def to_dict(self) -> dict[str, Any]:
+        """JSON-safe report of the whole stage — the Phase 4 manifest input."""
         return {
             "passed": self.passed,
             "calibration": self.calibration.to_dict(),

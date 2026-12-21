@@ -65,7 +65,9 @@ class FHEScoringPipeline(BaseEstimator):
         compile_at_fit: Set ``False`` to skip compilation entirely (structure-only
             tests). Predictions then fall back to plaintext and telemetry says so.
 
-    Attributes (after ``fit``):
+    Attributes:
+        All four are set by ``fit``; reading them before that raises or returns ``None``.
+
         pipeline_: The fitted clone.
         fhe_telemetry_: JSON-safe dict — estimator, mode actually used, bit-widths,
             ``p_error``, compile seconds, calibration rows/fingerprint, failure text.
@@ -111,6 +113,7 @@ class FHEScoringPipeline(BaseEstimator):
 
     @property
     def classes_(self):
+        """Class labels of the fitted inner pipeline (classifiers only)."""
         return self._fitted().classes_
 
     def _inner(self):
@@ -207,6 +210,7 @@ class FHEScoringPipeline(BaseEstimator):
         return pipeline.predict_clear(X)
 
     def predict_proba(self, X):
+        """Class probabilities in the mode telemetry reports: simulate, else plaintext."""
         pipeline = self._fitted()
         if not hasattr(pipeline.fhe_estimator, "predict_proba"):
             raise AttributeError(f"{type(pipeline.fhe_estimator).__name__} has no predict_proba")

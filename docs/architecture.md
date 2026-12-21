@@ -1,0 +1,89 @@
+# Architecture and invariants
+
+These are the rules the code is built to satisfy. They are short on purpose: every
+module docstring and design note assumes them, so they live in one page.
+
+## 1. Plaintext search, simulated evaluation
+
+Optimisation, cross-validation, acquisition and scoring run in plaintext on the
+development host. Candidate models are compiled and scored with `fhe="simulate"`
+(the Virtual Library), which replays the compiled circuit so quantisation loss and PBS
+noise are visible at plaintext speed.
+
+The outer surrogate (GPR/KRR/SVR) and the SciPy acquisition solver never touch a circuit.
+
+## 2. Strict client/server split
+
+```
+client side (plaintext, holds the private key)      server side (FHE circuit)
+──────────────────────────────────────────────      ────────────────────────
+pipeline[:-1]  → imputers, scalers, encoders   →    pipeline[-1] → compiled circuit
+client_preprocessor                                 fhe_estimator
+```
+
+`SplitFHEPipeline` makes this a checked contract rather than a convention: the terminal
+step must satisfy the compilability contract (`fit`, `compile`, `predict(..., fhe=...)`,
+`is_compiled`, `fhe_circuit`), and no other step may be a transformer-less predictor.
+The server never receives plaintext features.
+
+## 3. Never conflate the three claims
+
+| mode | what it is | what it is not |
+| :--- | :--- | :--- |
+| `fhe="disable"` / `predict_clear` | the unquantised model in plaintext | not what the server computes |
+| `fhe="simulate"` / `predict_simulate` | the compiled circuit replayed without encryption | not an encrypted execution, and its agreement with one is not guaranteed |
+| `fhe="execute"` / `predict_fhe` | real TFHE evaluation under keys | still not a proof of cryptographic correctness, only of this circuit on these rows |
+
+Every number HESurrogate reports names its mode. Measured on this stack, a 4→8→2 MLP with
+`rounding_threshold_bits` gave `max |sim − exec|` = 0.000, 5.2e-2, 0.000 on three
+consecutive runs of identical code and seed — the divergence rides on per-compile key and
+PBS-table randomness. That is why the Phase 3 gate compares **decisions** plus a tolerance
+over **at least two keygens**, and why `assert_array_equal` on outputs is only legitimate
+where exactness was observed.
+
+## 4. Nothing runs on the server that cannot run in a circuit
+
+Excluded by design: server-side live drift monitoring, encrypted general retraining,
+heterogeneous stacking ensembles, recursive encrypted forecasting. Monitoring and auditing
+belong to optional **client-side** hooks.
+
+Estimator families that cannot compile are excluded with evidence, not silently dropped —
+`hesurrogate.adapters.catalog.EXCLUDED_ESTIMATORS` records the failing call for each.
+
+## 5. Provenance is part of the artifact
+
+A tuned model is not a deployable artifact. Between the two sit the circuit's input
+bounds, its cryptographic parameters and its measured agreement with simulation:
+
+* `FHECompilerStage.calibrate` reports the transformed inputset's bounds and its coverage
+  against a reference distribution;
+* `compile` records the inputset's SHA-256 fingerprint and the circuit profile;
+* `verify` compares plaintext, simulated and (opt-in) encrypted predictions;
+* `HEModelBundle` stores all of that in a schema-v2 manifest beside per-artifact SHA-256
+  checksums, and `HEModelRegistry` refuses to promote a circuit compiled for another
+  `os`/`arch`/`device`.
+
+## Testing tiers
+
+| tier | command | allowed to touch |
+| :--- | :--- | :--- |
+| 1 — every PR | `pytest -m "not fhe_compile and not fhe_execute"` | plaintext fit, **small** `compile()`, `fhe="simulate"`, manifests |
+| 2 — nightly | `pytest -m "fhe_compile or fhe_execute"` | expensive compile, keygen, `fhe="execute"`, simulation-vs-encrypted checks |
+
+Tier 1 does compile small circuits — simulation replays a compiled circuit on
+concrete-ml 1.9, so "no compilation in fast CI" is not an option. Anything whose compile
+takes more than a few seconds carries `fhe_compile`; anything calling `keygen()` or
+`fhe="execute"` carries `fhe_execute`.
+
+## The package layout
+
+| package | contents |
+| :--- | :--- |
+| `hesurrogate.core` | search space, simulation-scored CV, circuit profile + objective, `SurrogateRandomCV` extension, `SplitFHEPipeline` |
+| `hesurrogate.adapters` | the `concrete.ml.sklearn` catalogue and the torch/Brevitas/ONNX adapters |
+| `hesurrogate.compiler` | calibration, compilation and the post-compilation verification gate |
+| `hesurrogate.bundle` | `.hebundle` packaging, schema-v2 manifest provenance, architecture-gated registry |
+| `hesurrogate.explain`, `hesurrogate.runtime` | reserved for Phases 5 and 6 |
+
+`import hesurrogate` imports neither `concrete` nor `torch`; CI fails the build if that
+changes, so manifest/registry tooling works on machines without a compiled-concrete wheel.

@@ -83,6 +83,15 @@ onnx = []
 mlflow = [
     "mlflow>=2.9",
 ]
+# Documentation build (the Sphinx stack only; Read the Docs installs
+# requirements-docs.txt, which also carries the import surface autodoc needs).
+docs = [
+    "Sphinx>=7.2,<10",
+    "myst-parser>=2.0,<6",
+    "sphinx-rtd-theme>=2.0,<4",
+    "sphinx-autodoc-typehints>=1.25",
+    "sphinx-copybutton>=0.5",
+]
 dev = [
     "pytest>=8.0",
     "pytest-timeout>=2.2",
