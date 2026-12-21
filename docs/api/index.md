@@ -108,6 +108,7 @@ a compiled-concrete wheel.
    hesurrogate.adapters.hybrid
    hesurrogate.bundle.hybrid_bundle
    hesurrogate.runtime.client.hybrid
+   hesurrogate.runtime.server.hybrid
    hesurrogate.compiler.hybrid_stage
 ```
 

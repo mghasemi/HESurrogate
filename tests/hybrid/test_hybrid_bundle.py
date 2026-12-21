@@ -27,6 +27,7 @@ def test_layout_and_manifest(hybrid_bundle):
     assert not any(name == COMPLETE_MODEL_FILENAME for name in names)
     assert any(name == "client.zip" for name in names)
     assert any(name == "server.zip" for name in names)
+    assert (path / "mlp" / "linear1").is_dir(), "circuits must sit under <model_name>/"
 
     verdict = verify_hybrid_bundle(path)
     assert verdict["verified"] is True

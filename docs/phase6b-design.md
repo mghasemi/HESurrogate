@@ -94,12 +94,12 @@ The compile timings are dominated by process warm-up, not by segment count; do n
 
 ## 5. Deliberate non-goals (still true after this increment)
 
-* No HTTP routes, no key upload, no encrypted inference — P6.2b.2.
 * No automatic module selection: the caller names `named_modules()` entries.
 * No hybrid search (`FHESurrogateSearch` still scores a terminal estimator).
 * No hybrid registry promotion: `HEModelRegistry` gates one `server.zip`.
-* No multi-key/PBS keygen budget: a PBS-bearing segment's bootstrap keys are ~248 MB
-  (Phase 6 measurement); keygen is P6.2b.2's problem.
+* No PBS-segment benchmark: the measured segment has no programmable bootstrap. A
+  PBS-bearing segment's bootstrap keys are ~248 MB (Phase 6 measurement), so its keygen
+  and memory profile are still unmeasured.
 
 ---
 
@@ -114,3 +114,78 @@ The compile timings are dominated by process warm-up, not by segment count; do n
    data, but a reader cannot reconstruct it.
 5. **Module-level `n_bits` is global** in this increment; per-module `n_bits` is passed
    through to concrete as a dict, but no test covers the per-module mapping yet.
+---
+
+## 7. Hybrid runtime (P6.2b.2)
+
+`hesurrogate/runtime/server/hybrid.py` speaks concrete's own hybrid contract, because the
+client (`RemoteModule`) hardcodes it:
+
+| Route | Fields | Response |
+| :--- | :--- | :--- |
+| `GET /list_shapes` | `model_name`, `module_name` (urlencoded body) | JSON shape keys |
+| `GET /get_client` | + `input_shape` | `client.zip` bytes |
+| `POST /add_key` | multipart `key` + the three fields | `{"uid"}` |
+| `POST /compute` | multipart `model_input` + `uid` + fields | ciphertext bytes |
+
+Two implementation facts were only visible by reading concrete's client:
+
+1. **The GET fields travel as a body, not a query string.** `requests.get(url, data={...})`
+   sends `application/x-www-form-urlencoded` in the body, so a handler that only reads
+   `request.query_params` sees nothing and concrete reports "Couldn't get shapes from
+   server". The routes accept both.
+2. **The client's only mode is `remote`.** `HybridFHEModel.forward` defaults to
+   `fhe="disable"` and *resets* every module's mode, so a client must pass
+   `fhe="remote"` on every call; `disable`/`simulate` fail because the remote weights and
+   private quantised modules are server-side.
+
+### Key lifecycle
+
+The contract is stateful: `/add_key` writes evaluation keys and `/compute` loads them by
+`uid`. The runtime wraps `HybridFHEModelServer` with a policy — per-instance key directory,
+`max_key_bytes` (512 MB default), `max_total_bytes` (4 GB), `max_keys` (1024),
+`ttl_seconds` (3600, swept on every request) and `max_input_bytes` (16 MB) — and refuses
+unknown model/module/shape (`404`), unknown or expired `uid` (`410`) and oversize payloads
+(`413`). The ciphertext path never parses features: a body that is not a ciphertext fails
+inside concrete's deserializer and is reported as a typed error.
+
+### Measured
+
+`benchmarks/p6b_hybrid_serving.py` → `benchmarks/p6b_hybrid_serving.json`. Same MLP, one
+linear segment, `n_bits=4`, 10 rows, seed 0, local uvicorn.
+
+| Quantity | Value |
+| :--- | ---: |
+| keygen + spec download (`init_client`) | 15.6 ms |
+| evaluation keys on disk | 5,944 B |
+| client spec (`client.zip`) | 2,878 B |
+| ciphertext per row | 360 B |
+| encrypt | 2.4 ms/row |
+| server compute (warm, in-process) | 3.0 ms/row |
+| decrypt | 0.8 ms/row |
+| end-to-end 10 rows over HTTP | 100 ms |
+| response ciphertext per row | 47,240 B |
+| encrypted argmax vs simulated | identical |
+
+The 47 KB response is the two-class output ciphertext at this parameter set — budget by
+rows, not by input width. First calls pay key-file read plus circuit load (24.9 ms in the
+cold measurement); the warm number is the honest throughput figure.
+
+## 8. Encrypted gate and its scope
+
+`tests/hybrid/test_hybrid_encrypted.py` (marked `fhe_execute`) starts the runtime on a
+real socket, runs **two** clients with separate key directories (two keygens), executes
+three rows each, and compares the encrypted argmax to the simulated decision computed in
+the compiling process. Agreement is exact for this circuit. That is evidence for this
+bundle, not a general equality claim: Phase 3's discipline still applies, and a
+PBS-bearing segment gets its own tolerance.
+
+## 9. Security posture, stated plainly
+
+* `/add_key` accepts caller-supplied bytes. The caps and TTL bound the damage; they do not
+  authenticate anyone. Deploy behind a gateway or a shared-token proxy, and never expose
+  the runtime directly to the internet.
+* Keys are public FHE parameters, not secrets; the private key never reaches the server.
+* The bundle's manifest records target `os/arch/device`; the runtime does not yet enforce
+  it (the standard split runtime does). Promising cross-architecture service would be
+  wrong — recompile instead.

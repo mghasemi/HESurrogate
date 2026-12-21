@@ -216,6 +216,17 @@ the Docs.
   (`/list_shapes`, `/get_client`, `/add_key`), so simulation is impossible from a saved
   bundle without a runtime. **P6.2b.2** (HTTP routes + key lifecycle + encrypted gate)
   remains open.
+- **P6.2b.2 — complete.** `runtime/server/hybrid.py`: concrete's hybrid contract
+  (`/list_shapes`, `/get_client`, `/add_key`, `/compute`) at the app root, with a
+  `KeyPolicy` (per-instance key dir, per-key/total/count caps, TTL sweep on every request)
+  and typed refusals (404 unknown module/shape, 410 unknown/expired uid, 413 oversize).
+  Measured facts worth keeping: concrete sends GET fields as a **urlencoded body**, not a
+  query string; a bundle-loaded client's only mode is `fhe="remote"` (the wrapper resets
+  module modes, and `disable`/`simulate` need weights/circuits it does not have); the
+  circuit tree must sit under `<model_name>/` or the segments look like models.
+  Encrypted gate: `tests/hybrid/test_hybrid_encrypted.py` runs two keygens over a real
+  socket and matches encrypted argmax to the simulated decision. Design + numbers:
+  `docs/phase6b-design.md` §7–§9, `benchmarks/p6b_hybrid_serving.json`.
 - **Phases 7–8: not started.** Four facts worth carrying forward:
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

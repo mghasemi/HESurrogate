@@ -10,7 +10,7 @@
 # Verified environment:
 #   interpreter : CPython 3.11.15 (uv-managed)
 #   platform    : linux x86_64, glibc 2.39 (manylinux_2_28 wheel)
-#   verified    : pytest (242 tests: 235 Tier-1 + 7 fhe_compile/fhe_execute), ruff check, editable install
+#   verified    : pytest (251 tests: 243 Tier-1 + 8 fhe_compile/fhe_execute), ruff check, editable install
 #   venv size   : 2.2 GB
 #   added       : SKSurrogate==0.8.2 + peewee (Phase 2 search core); fastapi/uvicorn (Phase 6 control plane); mcp==2.4.0 (Phase 6 MCP server)
 #

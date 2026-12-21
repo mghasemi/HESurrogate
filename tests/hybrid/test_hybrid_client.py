@@ -30,7 +30,7 @@ def test_loaded_client_owns_only_the_non_remote_weights(hybrid_bundle, tmp_path)
 
 def test_full_forward_needs_the_runtime(hybrid_bundle, tmp_path):
     client = _client(hybrid_bundle, tmp_path)
-    with pytest.raises(HybridClientError, match="P6.2b.2"):
+    with pytest.raises(HybridClientError, match="server_remote_address"):
         client.forward(hybrid_bundle["X"])
 
 

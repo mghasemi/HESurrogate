@@ -1,0 +1,63 @@
+{
+  "bundle": {
+    "bytes": {
+      "client_model.pth": 1548,
+      "mlp.hybridbundle.manifest.json": 3498,
+      "mlp/linear1/po_1_4_pc/client.zip": 2878,
+      "mlp/linear1/po_1_4_pc/server.zip": 2272
+    },
+    "compile_s": 0.611244,
+    "save_s": 0.034096
+  },
+  "host": {
+    "features": 4,
+    "python": "3.11.15",
+    "rows": 40,
+    "seed": 0,
+    "torch": "2.3.1+cpu"
+  },
+  "serving": {
+    "ciphertext_bytes_per_row": [
+      360,
+      360,
+      360,
+      360,
+      360,
+      360,
+      360,
+      360,
+      360,
+      360
+    ],
+    "client_spec_bytes": 2878,
+    "decisions_match_simulate": true,
+    "decrypt_s_per_row": 0.000819,
+    "encrypt_s_per_row": 0.002425,
+    "end_to_end_10_rows_s": 0.100171,
+    "init_client_s": 0.015594,
+    "keygen_key_bytes": 5944,
+    "response_bytes_per_row": [
+      47240,
+      47240,
+      47240,
+      47240,
+      47240,
+      47240,
+      47240,
+      47240,
+      47240,
+      47240
+    ],
+    "server_compute_s_per_row": 0.002956
+  },
+  "verify": {
+    "artifacts": 3,
+    "target": {
+      "arch": "x86_64",
+      "concrete_python": "2.10.0",
+      "device": "cpu",
+      "os": "linux",
+      "python": "3.11.15"
+    }
+  }
+}

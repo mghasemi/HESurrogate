@@ -74,8 +74,8 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | P5.1–P5.3, P5 | done (simulation-bound diagnostics, float-vs-FHE fidelity, report bundle) |
 | P6.1–P6.4 | done (client SDK, FHE runtime, control plane + dashboard + MCP, exclusions) |
 | P6.2b.1 (hybrid adapter, bundle, simulate gate) | done |
-| P6.2b.2 (hybrid runtime, key lifecycle, encrypted gate) | **open** (entry: P6.2b.1 bundle format) |
-| P6 | open (P6.2b only) |
+| P6.2b.2 (hybrid runtime, key lifecycle, encrypted gate) | done |
+| P6 | done (incl. P6.2b hybrid runtime) |
 | P7–P8 | not started |
 
 Documentation is now a gate, not a release chore: `docs/` is a Sphinx + MyST site
@@ -84,11 +84,12 @@ API pages generated from the docstrings. The Phase 8.3 deliverable is therefore 
 landed early — what remains there is the notebook suite (P8.1), the benchmark suite (P8.2)
 and hosting the built site.
 
-Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 235 tests, ~130 s;
-the full suite (242, including seven Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
+Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 243 tests, ~105 s;
+the full suite (251, including eight Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
 this host. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
 runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin);
-P6.2b.1 added 23 (hybrid adapter, bundle + leak guards, client loading, simulate gate).
+P6.2b added 32 (hybrid adapter, bundle + leak guards, client loading, simulate gate,
+runtime routes + key policy, and the two-keygen encrypted roundtrip).
 
 ## Conventions
 

@@ -55,6 +55,7 @@ def bundle_source() -> HybridSplitPipeline:
 def hybrid_bundle(bundle_source, tmp_path_factory):
     X = features(8)
     expected_float = np.asarray(bundle_source.predict_float(X))
+    expected_simulated = np.asarray(bundle_source.predict_simulate(X))
     directory = tmp_path_factory.mktemp("hybrid") / "mlp.hybridbundle"
     HybridHEBundle(
         pipeline=bundle_source,
@@ -62,4 +63,9 @@ def hybrid_bundle(bundle_source, tmp_path_factory):
         metrics={"accuracy_float": 1.0},
         model_version="v1",
     ).save(directory)
-    return {"path": directory, "X": X, "expected_float": expected_float}
+    return {
+        "path": directory,
+        "X": X,
+        "expected_float": expected_float,
+        "expected_simulated": expected_simulated,
+    }

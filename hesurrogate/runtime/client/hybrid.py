@@ -79,11 +79,17 @@ class HybridClient:
             raise HybridClientError(
                 "a full hybrid forward needs server_remote_address: the remote segments' "
                 "weights are server-side, and concrete's init_client downloads each "
-                "segment's client.zip and uploads keys. That runtime is P6.2b.2."
+                "segment's client.zip and uploads keys. Run "
+                "hesurrogate.runtime.server.hybrid.create_hybrid_app and point at it."
             )
         for module in self.hybrid.remote_modules.values():
             module.server_remote_address = self.server_remote_address
         self.hybrid.server_remote_address = self.server_remote_address
+        # concrete's init_fhe_client only calls mkdir(exist_ok=True) — no parents — so the
+        # cache and key directories must exist (and their parents) before it runs.
+        for path in (self.path_to_clients, self.path_to_keys):
+            if path is not None:
+                Path(path).mkdir(parents=True, exist_ok=True)
         try:
             self.hybrid.init_client(
                 path_to_clients=self.path_to_clients, path_to_keys=self.path_to_keys
@@ -99,15 +105,22 @@ class HybridClient:
     def forward(self, X: Any, *, fhe: str = "remote") -> np.ndarray:
         """Raw model output for a batch.
 
+        The client's only executable mode is ``"remote"``: the segment circuits live on
+        the server, and the client model has neither the remote weights (``disable``) nor
+        the private quantised modules (``simulate``). ``"execute"`` is accepted as an alias
+        for the same call so a caller can state the claim explicitly.
+
         Args:
             X: Raw features.
-            fhe: ``"remote"`` (the deployed mode), ``"simulate"`` or ``"execute"``. All of
-                them need the runtime; ``"disable"`` also fails against a bundle-loaded
-                model because the remote weights are not on the client.
+            fhe: ``"remote"`` or ``"execute"`` (alias). ``"disable"``/``"simulate"`` raise.
         """
-        if fhe not in ("remote", "disable", "simulate", "execute"):
+        if fhe not in ("remote", "execute", "disable", "simulate"):
+            raise HybridClientError(f"fhe must be 'remote' or 'execute'; got {fhe!r}")
+        if fhe in ("disable", "simulate"):
             raise HybridClientError(
-                f"fhe must be 'remote', 'disable', 'simulate' or 'execute'; got {fhe!r}"
+                f"fhe={fhe!r} is not available on a bundle-loaded hybrid client: the remote "
+                "segments' weights are server-side and only the server holds the compiled "
+                "circuits. Use fhe='remote' (the encrypted path)."
             )
         if not self._initialised:
             self.init_remote()
@@ -116,8 +129,10 @@ class HybridClient:
             raise HybridClientError("features must be a finite 2-D matrix")
         torch = self._require_torch()
         with torch.no_grad():
+            # HybridFHEModel.forward defaults to fhe="disable" and resets every module's
+            # mode, so the remote mode must be named explicitly on every call.
             output = self.hybrid.forward(
-                torch.tensor(matrix, dtype=torch.float32), fhe=fhe
+                torch.tensor(matrix, dtype=torch.float32), fhe="remote"
             )
         return np.asarray(output.detach().cpu().numpy(), dtype=np.float64)
 

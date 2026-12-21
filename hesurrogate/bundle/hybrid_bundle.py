@@ -3,10 +3,13 @@
 Layout::
 
     <name>.hybridbundle/
-      client_model.pth                     # client-side weights (server segments removed)
-      <module>/<shape_key>/client.zip      # quantisation specs + keys specs for one segment
-      <module>/<shape_key>/server.zip      # the compiled segment circuit
-      <name>.hybridbundle.manifest.json    # schema-v2 manifest, SHA-256 per artifact
+      client_model.pth                          # client-side weights (segments removed)
+      <model_name>/<module>/<shape_key>/client.zip   # quantisation/keys specs for a segment
+      <model_name>/<module>/<shape_key>/server.zip   # the compiled segment circuit
+      <name>.hybridbundle.manifest.json         # schema-v2 manifest, SHA-256 per artifact
+
+The ``<model_name>`` level is what concrete's ``HybridFHEModelServer`` scans; without it the
+segments are mistaken for model names.
 
 concrete's ``save_and_clear_private_info`` also writes ``complete_model.pth`` — the model
 with **all** weights, server segments included. It is a developer artifact: it must never
@@ -133,8 +136,12 @@ class HybridHEBundle:
                     "concrete's export produced no model.pth; cannot identify the client model"
                 )
             client_model.replace(staging / CLIENT_MODEL_FILENAME)
+            # Concrete's server resolves ``model_dir/<model_name>/<module>/<shape>/``;
+            # the model-name level must exist or the segments look like models.
+            model_root = staging / self.pipeline.model_name
+            model_root.mkdir()
             for child in export.iterdir():
-                shutil.move(str(child), str(staging / child.name))
+                shutil.move(str(child), str(model_root / child.name))
             export.rmdir()
             if (staging / COMPLETE_MODEL_FILENAME).exists():  # pragma: no cover - defensive
                 raise HybridBundleError(
