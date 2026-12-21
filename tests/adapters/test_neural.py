@@ -285,3 +285,43 @@ def test_encrypted_execution_of_a_small_mlp_matches_simulation():
     simulated = pipeline.predict_simulate(X[:2])
     encrypted = pipeline.predict_fhe(X[:2])
     np.testing.assert_array_equal(encrypted, simulated)
+
+
+# --------------------------------------------------------------- reproducibility
+def _state_dict(estimator):
+    return {key: value.detach().cpu().numpy() for key, value in estimator.module_.state_dict().items()}
+
+
+def test_qat_training_is_reproducible_within_one_process():
+    """The same config must land on the same weights, whatever ran before it.
+
+    Regression: the seed was applied inside ``_train`` — *after* the Brevitas module had
+    been constructed — so weight initialisation depended on how much global RNG the process
+    had consumed. Two identical fits disagreed on 39 of 175 labels on a 700×8 toy set.
+    """
+    X, y = _blobs(n=60)
+    first = _pipeline(
+        BrevitasQATClassifier(n_bits=4, epochs=15, hidden=8, random_state=3)
+    ).fit(X, y)
+    # Burn global RNG between the two fits: that is what made the bug visible.
+    torch.rand(97)
+    second = _pipeline(
+        BrevitasQATClassifier(n_bits=4, epochs=15, hidden=8, random_state=3)
+    ).fit(X, y)
+
+    left, right = _state_dict(first.fhe_estimator), _state_dict(second.fhe_estimator)
+    assert left.keys() == right.keys()
+    for key in left:
+        np.testing.assert_array_equal(left[key], right[key], err_msg=f"weight {key} differs")
+    np.testing.assert_array_equal(first.predict_clear(X), second.predict_clear(X))
+
+
+def test_a_different_seed_still_produces_a_different_network():
+    """Guards the fix above against a degenerate one: if seeding froze init, this fails."""
+    X, y = _blobs(n=60)
+    left = _pipeline(BrevitasQATClassifier(n_bits=4, epochs=5, hidden=8, random_state=1)).fit(X, y)
+    right = _pipeline(BrevitasQATClassifier(n_bits=4, epochs=5, hidden=8, random_state=2)).fit(X, y)
+    left_weights, right_weights = _state_dict(left.fhe_estimator), _state_dict(right.fhe_estimator)
+    assert any(
+        not np.array_equal(left_weights[key], right_weights[key]) for key in left_weights
+    )

@@ -474,6 +474,14 @@ class _BrevitasQATAdapter(_NeuralFHEAdapter):
                 "training labels, or supply a pre-trained Brevitas module via `module`."
             )
         bit_width = int(self.n_bits or 4)
+        # Seed *before* the module is constructed: Brevitas initialises quantiser scales and
+        # torch initialises weights from the global RNG, so seeding only inside `_train`
+        # (after construction) makes the same config land on different weights depending on
+        # how much RNG the process consumed earlier. Measured: two identical fits in one
+        # process disagreed on 39 of 175 labels before this line was moved.
+        torch = _require_torch()
+        if self.random_state is not None:
+            torch.manual_seed(int(self.random_state))
         module = BrevitasQATMLP(
             input_dim=int(self.input_dim or X.shape[1]),
             hidden=int(self.hidden),
