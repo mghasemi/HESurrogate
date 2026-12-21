@@ -1,0 +1,37 @@
+name: hesurrogate
+
+# Development/serving compose file. The build context is the repository root
+# (`..`) because docker/Dockerfile copies the package sources from there.
+#
+#   docker compose -f docker/docker-compose.yml build
+#   docker compose -f docker/docker-compose.yml run --rm hesurrogate-dev pytest
+#
+# Phase 6 will add the split serving topology here (client SDK outside the
+# server boundary, `hesurrogate.runtime.server` behind FastAPI).
+
+services:
+  # Runtime image: pinned FHE stack, non-root, no test tooling.
+  hesurrogate:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: runtime
+    image: hesurrogate:dev
+    # PBS is CPU-bound; threads are pinned per replica on purpose.
+    environment:
+      OMP_NUM_THREADS: "1"
+    command: ["python", "-c", "import hesurrogate; print('hesurrogate', hesurrogate.__version__)"]
+
+  # Dev/test image: same pins plus pytest/ruff; runs the Tier-1 suite by default.
+  hesurrogate-dev:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: dev
+    image: hesurrogate:dev-tools
+    environment:
+      OMP_NUM_THREADS: "4"
+    volumes:
+      # Source is baked in; mount only to iterate on tests without a rebuild.
+      - ../tests:/app/tests:ro
+    command: ["pytest", "-m", "not fhe_compile and not fhe_execute", "-q"]

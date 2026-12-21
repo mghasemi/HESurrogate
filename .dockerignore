@@ -1,0 +1,36 @@
+# Build context exclusions for docker/Dockerfile (context = repository root).
+#
+# Keep the context small and, more importantly, keep local-only artifacts and
+# compiled FHE outputs out of image layers.
+.git
+.gitignore
+.github
+.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+build
+dist
+*.egg-info
+
+# Local-only reference material (git-ignored by owner's choice); 47 MB of PDFs
+# and ~9 MB of markdown manuals have no business in an image.
+ConcreteDocs/
+hesurrogate_implementation_plan.md
+webui/node_modules
+
+# Compiled FHE artifacts and keys are architecture-specific secrets/derived data.
+*.hebundle
+client.zip
+server.zip
+preprocessor.joblib
+keys/
+calibration/
+*.ciphertext
+
+# Notebooks, reports, experiment byproducts
+examples/**/*.ipynb
+reports/
+*.log
