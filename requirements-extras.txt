@@ -1,0 +1,18 @@
+# Optional feature extras — lazily imported, never needed by `import hesurrogate`.
+#
+# Policy (differs from requirements-core.txt on purpose): the FHE stack is pinned
+# exactly because the compiled `concrete-python` wheel only works with one numpy /
+# scikit-learn / pandas combination. Everything below is a *feature* extra that is
+# imported inside functions, so lower bounds are enough and CI is allowed to track
+# current releases. Pin exact versions in requirements.lock.txt, not here.
+#
+#   SALib                -> [extras] Sobol / Morris / delta sensitivity indices (Phase 5)
+#   eli5                 -> [extras] permutation importance, PDP, eli5 explainers
+#   matplotlib           -> [extras] plots embedded in Markdown/PDF reports
+#   category-encoders    -> [extras] client-side encoders (must stay OUTSIDE the FHE circuit)
+#   tqdm                 -> progress bars for long search runs
+SALib>=1.4.7
+eli5>=0.13
+matplotlib>=3.7
+category-encoders>=2.6
+tqdm>=4.65

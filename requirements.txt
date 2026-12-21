@@ -1,0 +1,23 @@
+# Umbrella dev/CI manifest. This is *not* what `pip install hesurrogate` installs:
+# the wheel's install_requires is requirements-core.txt, and every other backend is
+# an extra. Tiered manifests, lowest to highest weight:
+#
+#   requirements-core.txt     concrete-ml, concrete-python, numpy, scipy, pandas,
+#                             scikit-learn, joblib                         (exact pins)
+#   requirements-extras.txt   SALib, eli5, matplotlib, category-encoders, tqdm
+#   requirements-api.txt      FastAPI/uvicorn stack (control plane, web UI)
+#   requirements-dev.txt      all of the above + pytest/xdist/httpx/ruff (CI, Docker)
+#   requirements.lock.txt     full transitive freeze of the verified environment
+#
+# Note: requirements-core.txt carries *exact* pins because concrete-ml 1.9.0 pins
+# concrete-python==2.10.0 / numpy==1.26.4 / scikit-learn==1.5.0 itself. Do not
+# loosen them without re-verifying compilation.
+-r requirements-core.txt
+-r requirements-extras.txt
+-r requirements-api.txt
+pytest>=8.0
+pytest-timeout>=2.2
+pytest-xdist>=3.5
+httpx>=0.27
+pygments>=2.17
+ruff>=0.5

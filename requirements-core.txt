@@ -1,0 +1,30 @@
+# =============================================================================
+# HESurrogate — core manifest (what `pip install hesurrogate` installs)
+# =============================================================================
+# Read this before editing: unlike SKSurrogate, the FHE backend is NOT optional.
+# Every estimator in the search catalogue is a Concrete ML estimator, so
+# `concrete-ml` is a hard, exactly-pinned dependency.
+#
+# concrete-ml 1.9.0 pins its own transitive set exactly:
+#     concrete-python==2.10.0   numpy==1.26.4    scipy>=1.10.1
+#     pandas==2.0.3             scikit-learn==1.5.0
+#     xgboost==1.6.2            torch==2.3.1     onnx==1.17.0
+#     onnxruntime==1.18         brevitas==0.10.2 skorch==0.11.0
+#     hummingbird-ml[onnx]==0.4.11             skops==0.5.0
+#     setuptools==75.3.0        protobuf (>=5.28.3,<6 for py>3.11)
+# Loose ranges here would let pip upgrade numpy/scikit-learn and break the
+# compiled `concrete-python` wheel. Keep the pins exact; `requirements.lock.txt`
+# is the full transitive freeze for byte-level reproducibility.
+#
+# Python: concrete-ml declares `>=3.8.1,<3.13`. The reference interpreter is
+# CPython 3.11.15 (uv-managed); 3.12 resolves to different pandas/protobuf pins
+# and is not what CI exercises.
+# -----------------------------------------------------------------------------
+concrete-ml==1.9.0
+concrete-python==2.10.0
+
+numpy==1.26.4
+scipy>=1.10.1,<1.18
+pandas==2.0.3
+scikit-learn==1.5.0
+joblib>=1.3

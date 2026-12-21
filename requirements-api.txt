@@ -1,0 +1,9 @@
+# Control-plane API and web-UI serving stack for a source checkout:
+# `pip install ".[api]"` from the repository root.
+#
+# None of this is imported by the library itself; `api/` and `webui/` are host
+# applications in this repository, not part of the installed wheel. Lower bounds
+# only — see the policy note in requirements-extras.txt.
+fastapi>=0.109
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
