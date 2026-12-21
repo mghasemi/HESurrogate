@@ -87,6 +87,13 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
   whose compile step takes more than a few seconds carries `fhe_compile`.
 - Fast-tier tests must be deterministic: fixed seeds (`np.random.default_rng(seed)`), no wall-clock
   assertions.
+- **Equality between `simulate` and `execute` is not a universal property.** Verified on this stack:
+  the current Tier-2 tests (linear/tree circuits, no PBS) reproduce exactly on every run, but a 4→8→2
+  MLP with `rounding_threshold_bits` approximate gave `max |sim − exec|` = 0.000, 5.2e-2, 0.000 on
+  three consecutive runs of identical code and seed — the divergence rides on per-compile key/PBS-table
+  randomness. Phase 3's release gate must therefore compare **decisions** (labels / argmax) plus a
+  per-estimator tolerance over at least two keygens; `assert_array_equal` on outputs is only legitimate
+  for circuits where exactness was observed, and never as a general rule.
 - Keep benchmark snapshots (`*_before_fix.json`) whenever a change moves a number.
 
 ## Code conventions
