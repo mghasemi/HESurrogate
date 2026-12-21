@@ -68,6 +68,10 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
   `ld --shared` to build the circuit's shared library; without it you get
   `RuntimeError: Can't emit artifacts: ... sh: 1: ld: not found`. The dev host has it; the Docker
   images install it explicitly.
+- **A failed compilation dumps `.artifacts/` into the current directory** (MLIR graphs, chosen
+  parameters, environment, traceback) — concrete-python's DebugArtifacts, not our code. It is
+  git-ignored. Keep it when diagnosing, delete it before committing; Phase 3.2 will capture the same
+  files deliberately for audit.
 
 ## Testing discipline
 

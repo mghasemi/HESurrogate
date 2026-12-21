@@ -46,6 +46,10 @@ coverage.xml
 .nox/
 
 # ---- FHE artifacts (compiled circuits are architecture-specific and large) ----
+# `.artifacts/` is written into the CWD by concrete-python itself whenever a
+# compilation fails unexpectedly (DebugArtifacts: MLIR graphs, parameters,
+# environment, traceback). Observed while probing an un-compilable estimator.
+.artifacts/
 *.zip
 !webui/**/*.zip
 *.hebundle
