@@ -53,6 +53,12 @@ __all__ = [
 #: wrapper forwards to it under ``<step>__n_bits``).
 FHE_PARAM_PREFIX = "fhe_"
 
+#: Relative slack on the closed range checks. SKSurrogate's samplers can return a value
+#: a few ULPs outside an endpoint (``Real(1e-4, 1e-1)`` was observed to yield
+#: ``0.10000000000000002``); rejecting that as "not from this space" threw away
+#: legitimate candidates mid-search.
+_RANGE_RELATIVE_SLACK = 1e-9
+
 
 @dataclass(frozen=True)
 class FHEParameterSpace:
@@ -224,13 +230,21 @@ def compile_kwargs(
             )
         rate = float(rate)
         low, high = space.error_rate
-        if strict and not (low <= rate <= high):
+        # A float sampled at a closed boundary lands an epsilon outside it
+        # (``Real(1e-4, 1e-1)`` produced 0.10000000000000002 in a real search). Treating
+        # that as "not from this space" silently discarded a legitimate candidate, so the
+        # range check carries a relative slack and the value is clipped into the closed
+        # interval before it reaches Concrete.
+        slack = _RANGE_RELATIVE_SLACK
+        if strict and not (
+            low - abs(low) * slack <= rate <= high + abs(high) * slack
+        ):
             raise ValueError(
                 f"fhe_error_rate={rate!r} is outside the space's range [{low}, {high}]. "
                 "A rate outside the sampled range means the candidate did not come from "
                 "this space."
             )
-        kwargs[mode] = rate
+        kwargs[mode] = min(max(rate, low), high)
     elif rate is not None and strict:
         raise ValueError("fhe_error_rate was sampled without fhe_error_mode; cannot pick a knob.")
 

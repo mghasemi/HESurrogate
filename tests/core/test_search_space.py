@@ -112,6 +112,23 @@ def test_compile_kwargs_accepts_explicit_error_knobs():
         compile_kwargs({"p_error": 5e-4, "fhe_error_mode": "p_error", "fhe_error_rate": 1e-3})
 
 
+def test_compile_kwargs_tolerates_a_boundary_sample_rounding_error():
+    """A sampled endpoint can land an ULP outside the closed range and must still pass.
+
+    Regression: SKSurrogate's ``Real(1e-4, 1e-1)`` produced ``0.10000000000000002`` in a
+    real search, which the strict range check rejected — turning a legal candidate into a
+    ``clear_fallback`` trial. The value is clipped into the interval instead.
+    """
+    sampled = 0.10000000000000002
+    kwargs = compile_kwargs({"fhe_error_mode": "p_error", "fhe_error_rate": sampled})
+    assert kwargs == {"p_error": 0.1}
+
+    # A genuinely out-of-space rate still raises: the slack is an ULP allowance,
+    # not a licence to compile arbitrary values.
+    with pytest.raises(ValueError, match="outside the space's range"):
+        compile_kwargs({"fhe_error_mode": "p_error", "fhe_error_rate": 0.5})
+
+
 # --------------------------------------------------------------------- n_bits_for
 def test_n_bits_for_rounds_and_bounds_checks():
     assert n_bits_for({"fhe_n_bits": 4.0}) == 4
