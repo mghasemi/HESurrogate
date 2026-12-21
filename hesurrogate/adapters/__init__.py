@@ -32,6 +32,14 @@ from hesurrogate.adapters.neural import (
     get_neural_estimator,
     list_neural_estimators,
 )
+from hesurrogate.adapters.tfhers import (
+    TFHERS_REQUIRED_N_BITS,
+    TFHERS_SUPPORTED_ESTIMATORS,
+    TFHERSError,
+    normalise_ciphertext_format,
+    require_tfhe_rs_support,
+    tfhe_rs_status,
+)
 
 __all__ = [
     "get_catalog",
@@ -49,4 +57,10 @@ __all__ = [
     "BrevitasQATRegressor",
     "TorchPTQAdapter",
     "ONNXFHEAdapter",
+    "TFHERSError",
+    "TFHERS_REQUIRED_N_BITS",
+    "TFHERS_SUPPORTED_ESTIMATORS",
+    "normalise_ciphertext_format",
+    "require_tfhe_rs_support",
+    "tfhe_rs_status",
 ]

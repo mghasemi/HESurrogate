@@ -43,6 +43,7 @@ from hesurrogate.adapters.catalog import (
     check_fhe_estimator,
     get_catalog,
 )
+from hesurrogate.adapters.tfhers import normalise_ciphertext_format, require_tfhe_rs_support
 
 __all__ = [
     "SplitFHEPipeline",
@@ -449,6 +450,7 @@ class SplitFHEPipeline(Pipeline):
         show_mlir: bool = False,
         verbose: bool = False,
         device: str = "cpu",
+        allow_unmeasured_tfhe_rs: bool = False,
     ):
         """Lower the quantised op-graph into an FHE circuit.
 
@@ -472,17 +474,30 @@ class SplitFHEPipeline(Pipeline):
                 bare ``TypeError`` from inside Concrete.
             configuration: A ``concrete.fhe.Configuration``; mutually exclusive with
                 the explicit ``p_error``/``global_p_error`` knobs.
-            ciphertext_format: ``"concrete"`` (default) or ``"tfhe-rs"`` (Phase 7).
+            ciphertext_format: ``"concrete"`` (default) or ``"tfhe-rs"``. The radix format is
+                **refused by default** on the concrete-python 2.10 pin: the circuit compiles but
+                cannot be simulated, scored or executed (see
+                :mod:`hesurrogate.adapters.tfhers` for the measurements).
             artifacts: ``concrete.fhe.DebugArtifacts`` to capture MLIR/graph dumps.
             show_mlir: Print the MLIR during compilation.
             verbose: Print compilation information.
             device: ``"cpu"`` or ``"cuda"`` (compilation device, not execution).
+            allow_unmeasured_tfhe_rs: Bypass the *stack* refusal for ``ciphertext_format=
+                "tfhe-rs"``. Structural violations (wrong estimator class or ``n_bits``) are
+                still refused. The circuit this produces has no supported execution path here.
 
         Returns:
             The compiled circuit (also stored as ``fhe_circuit_``).
         """
         check_is_fitted(self, attributes=["n_features_client_"])
         self._validate_boundary()
+
+        shape = normalise_ciphertext_format(ciphertext_format)
+        tfhers_status = None
+        if shape == "tfhe-rs":
+            tfhers_status = require_tfhe_rs_support(
+                self.fhe_estimator, allow_unmeasured=allow_unmeasured_tfhe_rs
+            )
 
         Xt = self.calibration_inputset(X_calibration)
         self._validate_calibration_inputset(Xt)
@@ -499,8 +514,8 @@ class SplitFHEPipeline(Pipeline):
             kwargs["rounding_threshold_bits"] = rounding_threshold_bits
         if configuration is not None:
             kwargs["configuration"] = configuration
-        if ciphertext_format is not None:
-            kwargs["ciphertext_format"] = ciphertext_format
+        if shape != "concrete":
+            kwargs["ciphertext_format"] = shape
         if artifacts is not None:
             kwargs["artifacts"] = artifacts
         kwargs = {k: v for k, v in kwargs.items() if v is not None}
@@ -509,10 +524,15 @@ class SplitFHEPipeline(Pipeline):
         self.fhe_circuit_ = circuit
         self.calibration_n_rows_ = int(Xt.shape[0])
         self.calibration_fingerprint_ = _fingerprint(Xt)
+        # The *requested* format is a plain string; the estimator's own attribute is the
+        # authority for what the circuit ended up as, so both are recorded.
+        self.ciphertext_format_ = shape
+        self.tfhers_status_ = tfhers_status
         json_safe = (int, float, str, bool, dict, list, type(None))
         self.compile_params_ = {
             k: v if isinstance(v, json_safe) else type(v).__name__ for k, v in kwargs.items()
         }
+        self.compile_params_["ciphertext_format"] = shape
         return circuit
 
     def supports_rounding_threshold_bits(self) -> bool:
@@ -609,6 +629,12 @@ class SplitFHEPipeline(Pipeline):
             "n_bits": getattr(estimator, "n_bits", None),
             "is_compiled": self.is_compiled,
             "n_features_transformed": getattr(self, "n_features_transformed_", None),
+            # Requested at compile time; the concrete-ml attribute is the authority once a
+            # circuit exists, so prefer it when both are present.
+            "ciphertext_format": normalise_ciphertext_format(
+                getattr(estimator, "ciphertext_format", None)
+                or getattr(self, "ciphertext_format_", None)
+            ),
         }
         if self.is_compiled and circuit is not None:
             summary.update(

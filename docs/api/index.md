@@ -32,6 +32,7 @@ a compiled-concrete wheel.
 
    hesurrogate.adapters.catalog
    hesurrogate.adapters.neural
+   hesurrogate.adapters.tfhers
 ```
 
 ## Compiler
@@ -54,6 +55,7 @@ a compiled-concrete wheel.
    hesurrogate.bundle.he_bundle
    hesurrogate.bundle.registry
    hesurrogate.bundle.mlflow_adapter
+   hesurrogate.bundle.rust_export
 ```
 
 ## Explainability and uncertainty (Phase 5)

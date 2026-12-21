@@ -76,7 +76,10 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | P6.2b.1 (hybrid adapter, bundle, simulate gate) | done |
 | P6.2b.2 (hybrid runtime, key lifecycle, encrypted gate) | done |
 | P6 | done (incl. P6.2b hybrid runtime) |
-| P7–P8 | not started |
+| P7.1 (MLIR summary, Rust crate scaffold, manifest digests) | done |
+| P7.2 (TFHE-rs radix format) | **open — blocked upstream** (concrete-python 2.10.0 cannot import/execute a radix ciphertext; Concrete scopes the feature to v2.11+) |
+| P7 | open — 1 of 2 subtasks done |
+| P8 | not started |
 
 Documentation is now a gate, not a release chore: `docs/` is a Sphinx + MyST site
 (`docs/conf.py`, `.readthedocs.yaml`, `requirements-docs.txt`) with per-module autosummary
@@ -84,12 +87,13 @@ API pages generated from the docstrings. The Phase 8.3 deliverable is therefore 
 landed early — what remains there is the notebook suite (P8.1), the benchmark suite (P8.2)
 and hosting the built site.
 
-Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 243 tests, ~105 s;
-the full suite (251, including eight Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
+Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 268 tests, ~120 s;
+the full suite (278, including ten Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
 this host. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
 runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin);
 P6.2b added 32 (hybrid adapter, bundle + leak guards, client loading, simulate gate,
-runtime routes + key policy, and the two-keygen encrypted roundtrip).
+runtime routes + key policy, and the two-keygen encrypted roundtrip); Phase 7 added 26 plus
+a `fhe_compile` subprocess gate that pins the TFHE-rs abort.
 
 ## Conventions
 

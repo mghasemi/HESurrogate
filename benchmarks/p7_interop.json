@@ -1,0 +1,113 @@
+{
+  "host": {
+    "numpy": "1.26.4",
+    "python": "3.11.15",
+    "seed": 0
+  },
+  "rust_export": {
+    "bundle_bytes": {
+      "client.zip": 7255,
+      "preprocessor.joblib": 1044,
+      "quantized_model.joblib": 8390,
+      "server.zip": 3303
+    },
+    "crate_compiled": false,
+    "crate_deterministic": true,
+    "export": "mlir",
+    "functions": [
+      {
+        "inputs": [
+          {
+            "integer_width": 6,
+            "shape": [
+              1,
+              8
+            ]
+          }
+        ],
+        "name": "_lambda__proxy",
+        "outputs": [
+          {
+            "integer_width": 4,
+            "shape": [
+              1,
+              3,
+              1
+            ]
+          }
+        ]
+      }
+    ],
+    "is_simulated": false,
+    "mlir_bytes": 5020,
+    "mlir_sha256": "d894619d681b43a8c25c499236fd9cad2fcbfd4a882304a37d0b83c3dea8f1ec",
+    "portable": true,
+    "rust_files": {
+      "Cargo.toml": 366,
+      "README.md": 1851,
+      "rust_export.json": 1056,
+      "server.zip": 3303,
+      "src/main.rs": 1680
+    },
+    "save_with_crate_s": 0.0284,
+    "server_zip_inventory": {
+      "circuit.mlir": 5020,
+      "client.specs.json": 3525,
+      "composition_rules.json": 4,
+      "configuration.json": 2472,
+      "is_simulated": 1,
+      "versions.json": 74
+    },
+    "tfhers": false,
+    "verify_s": 0.0002
+  },
+  "tfhers": {
+    "concrete": {
+      "ciphertext_format": "concrete",
+      "clear_head": [
+        1,
+        2,
+        0,
+        1,
+        0
+      ],
+      "compile_s": 0.4659,
+      "pbs": 78,
+      "size_of_inputs": 192,
+      "size_of_outputs": 49176
+    },
+    "radix_import": {
+      "import_attempted": true,
+      "panicked": true,
+      "returncode": -6,
+      "seconds": 3.082,
+      "tail": "PLEASE submit a bug report to https://github.com/llvm/llvm-project/issues/ and include the crash backtrace."
+    },
+    "tfhe_rs": {
+      "ciphertext_format": "tfhe-rs",
+      "clear_head": [
+        1,
+        2,
+        0,
+        1,
+        0
+      ],
+      "compile_s": 1.3325,
+      "concrete_python": "2.10.0",
+      "execute_5rows_s": 6.685,
+      "execute_agrees_with_clear": false,
+      "execute_head": [
+        1,
+        1,
+        2,
+        2,
+        0
+      ],
+      "pbs": 137,
+      "simulate": "ValueError: Simulation with TFHE-rs ciphertext inputs/outputs is not yet implemented",
+      "size_of_inputs": 768,
+      "size_of_outputs": 196704,
+      "stack_blocked": true
+    }
+  }
+}

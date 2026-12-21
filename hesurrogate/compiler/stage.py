@@ -37,6 +37,7 @@ from typing import Any
 import numpy as np
 from sklearn.utils.validation import check_is_fitted
 
+from hesurrogate.adapters.tfhers import normalise_ciphertext_format, require_tfhe_rs_support
 from hesurrogate.core.objective import circuit_profile
 from hesurrogate.core.split import SplitFHEPipeline, inputset_fingerprint
 
@@ -195,7 +196,10 @@ class FHECompilerStage:
         rounding_threshold_bits: Accumulator rounding; only for terminal estimators whose
             ``compile`` accepts it (torch/Brevitas/ONNX adapters, not the sklearn).
         configuration: A ``concrete.fhe.Configuration`` instead of the explicit knobs.
-        ciphertext_format: ``"concrete"`` (default) or ``"tfrs-rs"`` (Phase 7).
+        ciphertext_format: ``"concrete"`` (default) or ``"tfhe-rs"``. The radix format is
+            **refused** here: on the concrete-python 2.10 pin it cannot be simulated,
+            executed or imported, so a stage that produced one could not be verified
+            (see :mod:`hesurrogate.adapters.tfhers`).
         device: Compilation device (``"cpu"``/``"cuda"``).
         capture_artifacts: Capture ``DebugArtifacts`` (MLIR, traced graphs, chosen
             parameters, environment) into ``artifacts_dir``.
@@ -363,6 +367,10 @@ class FHECompilerStage:
         shaped the circuit.
         """
         check_is_fitted(pipeline, attributes=["n_features_client_"])
+        # Validate the requested ciphertext format *before* the try: a refused format is a
+        # caller error, not a compilation failure, and must not be reported as one.
+        if normalise_ciphertext_format(self.ciphertext_format) != "concrete":
+            require_tfhe_rs_support(pipeline.fhe_estimator)
         capture = self.capture_artifacts or artifacts_dir is not None
         artifacts = None
         directory = None

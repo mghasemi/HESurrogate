@@ -227,7 +227,27 @@ the Docs.
   Encrypted gate: `tests/hybrid/test_hybrid_encrypted.py` runs two keygens over a real
   socket and matches encrypted argmax to the simulated decision. Design + numbers:
   `docs/phase6b-design.md` §7–§9, `benchmarks/p6b_hybrid_serving.json`.
-- **Phases 7–8: not started.** Four facts worth carrying forward:
+- **P7.1 — complete; P7.2 — blocked upstream (entry condition on the tracker).**
+  `bundle/rust_export.py`: `mlir_export_summary` (proves a `server.zip` is an MLIR export —
+  concrete-ml's `FHEModelDev.save()` already defaults to `via_mlir=True`, so every bundle
+  ever written is Rust-importable — and lifts function names, abstract input/output shapes and
+  encodings from `client.specs.json`), `export_rust_crate` (deterministic `Cargo.toml` pinned
+  to `concrete`/`concrete-macro` = 2.10.1-rc1, `src/main.rs` with
+  `from_concrete_python_export_zip!`, `README.md`, `rust_export.json`) and
+  `verify_rust_export`. `HEModelBundle.save(..., rust_export=True)` writes `<bundle>/rust/`,
+  records per-file SHA-256 in `configuration.fhe.rust_export` and adds the "never built here"
+  gap; `verify_he_bundle` checks the crate too. `adapters/tfhers.py` owns the radix-format
+  gate: structural contract (8-bit `DecisionTree`/`RandomForest`/`XGBClassifier`), a
+  version-expressed stack refusal (`TFHERS_MIN_CONCRETE_VERSION = 2.11`), and
+  `SplitFHEPipeline.compile(..., allow_unmeasured_tfhe_rs=True)` as the only way past it.
+  Measured: TFHE-rs compilation works (PBS 78 → 137, `size_of_inputs` 192 → 768 B) but
+  `predict(fhe="simulate")` raises, `predict(fhe="execute")` returns **wrong labels**, and
+  `tfhers.bridge.import_value` panics (`the size limit has been reached`, exit 134) because
+  the compiled circuit's input LWE dimension is 2048 while the radix keyset says 834/poly
+  2048. Bundle save refuses a radix circuit. Design + numbers: `docs/phase7-design.md`.
+  **The Rust crate is generated but never compiled**: no Rust toolchain on the host and
+  `crates.io` 403 — the manifest and the crate README both say so.
+- **Phase 8: not started.** Four facts worth carrying forward:
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
     count came from.
