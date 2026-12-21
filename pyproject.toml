@@ -1,0 +1,111 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hesurrogate"
+dynamic = ["version"]
+description = "FHE-aware analogue of SKSurrogate: surrogate-assisted AutoML for Fully Homomorphic Encryption models (Concrete / Concrete ML)"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Mehdi Ghasemi" }]
+keywords = [
+    "hyperparameter-optimization",
+    "automl",
+    "homomorphic-encryption",
+    "fully-homomorphic-encryption",
+    "concrete-ml",
+    "tfhe",
+    "privacy-preserving-ml",
+    "surrogate-optimization",
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Security :: Cryptography",
+]
+# concrete-ml 1.9.0 declares `requires_python = ">=3.8.1,<3.13"`; the interpreter
+# pin below is the intersection with what CI actually exercises (CPython 3.11).
+requires-python = ">=3.10,<3.13"
+
+# Dependency tiers. The `concrete-ml` entry is a *hard* dependency: unlike
+# SKSurrogate, the FHE backend cannot be optional, because every estimator in the
+# search catalogue is a Concrete ML estimator. concrete-ml itself hard-requires
+# torch, onnx, onnxruntime, brevitas, skorch, hummingbird-ml and xgboost, so the
+# `[torch]` / `[onnx]` extras named in the implementation plan collapse into the
+# core install for concrete-ml 1.9.0. They are kept as (empty) no-op extras so
+# `pip install "hesurrogate[torch]"` in downstream docs keeps working when the
+# upstream pin set changes.
+dependencies = [
+    # --- FHE stack (exact pins: concrete-ml pins these itself) ---
+    "concrete-ml==1.9.0",
+    "concrete-python==2.10.0",
+    # --- scientific computing core ---
+    "numpy==1.26.4",
+    "scipy>=1.10.1,<1.18",
+    "pandas==2.0.3",
+    "scikit-learn==1.5.0",
+    "joblib>=1.3",
+]
+
+[tool.setuptools]
+license-files = ["LICENSE"]
+
+[project.optional-dependencies]
+# Sensitivity analysis, explainability and plotting (lazily imported).
+extras = [
+    "SALib>=1.4.7",
+    "eli5>=0.13",
+    "matplotlib>=3.7",
+    "category-encoders>=2.6",
+    "tqdm>=4.65",
+]
+# Control plane (api/) and web UI serving stack — host applications, not packaged.
+api = [
+    "fastapi>=0.109",
+    "uvicorn[standard]>=0.27",
+    "python-multipart>=0.0.9",
+]
+# No-ops for concrete-ml 1.9.0 (torch/onnx already come with the core); kept for
+# forward compatibility with the plan's `[torch]` / `[onnx]` extra names.
+torch = []
+onnx = []
+dev = [
+    "pytest>=8.0",
+    "pytest-timeout>=2.2",
+    "pytest-xdist>=3.5",
+    "httpx>=0.27",
+    "pygments>=2.17",
+    "ruff>=0.5",
+]
+all = ["hesurrogate[extras,api,dev]"]
+
+[project.urls]
+Homepage = "https://github.com/mghasemi/HESurrogate"
+
+[tool.setuptools.dynamic]
+version = { attr = "hesurrogate.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["hesurrogate*", "hesurrogate_mcp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Tier 1 (fast CI) must stay free of real FHE compilation: simulate-mode tests run
+# in seconds, whereas a single `model.compile()` can take minutes.
+markers = [
+    "fhe_compile: requires real Concrete compilation (Tier 2 / nightly only)",
+    "fhe_execute: requires key generation and encrypted execution (Tier 2 only)",
+]
+addopts = "-q --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

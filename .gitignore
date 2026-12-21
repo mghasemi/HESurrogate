@@ -1,0 +1,83 @@
+# ---- Local-only reference material (present in this checkout, never tracked) ----
+# The implementation plan and the Concrete/Concrete ML/TFHE-rs reference corpus are
+# read from disk but deliberately excluded from version control; README.md and
+# AGENTS.md point at their local paths.
+/hesurrogate_implementation_plan.md
+/ConcreteDocs/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# ---- Virtual environments ----
+.venv/
+venv/
+ENV/
+env/
+.conda/
+
+# ---- Test / coverage / tooling caches ----
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+
+# ---- FHE artifacts (compiled circuits are architecture-specific and large) ----
+*.zip
+!webui/**/*.zip
+*.hebundle
+*.hebundle.manifest.json
+client.zip
+server.zip
+preprocessor.joblib
+*.ciphertext
+*.keys
+keys/
+calibration/
+
+# ---- Notebook / experiment byproducts ----
+.ipynb_checkpoints/
+*.nbconvert.ipynb
+experiments/
+runs/
+mlruns/
+wandb/
+*.log
+
+# ---- Secrets / credentials ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
