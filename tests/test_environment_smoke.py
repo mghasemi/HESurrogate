@@ -77,6 +77,23 @@ def test_explain_package_import_pulls_no_optional_backend():
     assert loaded == [], f"importing hesurrogate.explain pulled optional backends: {loaded}"
 
 
+def test_serving_packages_import_without_optional_backends():
+    """Phase 6 library modules stay importable without fastapi/mcp, and never pull FHE."""
+    code = (
+        "import sys, hesurrogate.runtime, hesurrogate.runtime.client,"
+        " hesurrogate.runtime.server, hesurrogate.control;"
+        "bad=[m for m in sys.modules if m=='concrete' or m.startswith('concrete.')"
+        " or m=='torch' or m.startswith('torch.') or m=='fastapi'"
+        " or m.startswith('fastapi.') or m=='mcp' or m.startswith('mcp.')];"
+        "print(','.join(sorted(bad)))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    loaded = [m for m in out.stdout.strip().split(",") if m]
+    assert loaded == [], f"importing the serving packages pulled optional backends: {loaded}"
+
+
 def test_pinned_fhe_stack_versions():
     """The installed FHE stack matches the pins in requirements-core.txt."""
     from importlib.metadata import version

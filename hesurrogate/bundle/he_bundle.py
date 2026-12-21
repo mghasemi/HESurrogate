@@ -202,14 +202,32 @@ class HEModelBundle:
 
     @property
     def feature_schema(self) -> dict[str, Any]:
-        """The client-side feature schema (what the server never sees)."""
+        """The client-side feature schema (what the server never sees).
+
+        ``task`` and ``classes`` travel with the schema because the client SDK needs
+        them to turn decrypted probabilities into labels without loading anything the
+        server owns. They are metadata, never features.
+        """
         if self.schema is not None:
             return dict(self.schema)
         names = getattr(self.pipeline, "client_feature_names_", None)
+        estimator = self.pipeline.fhe_estimator
+        task = getattr(estimator, "_estimator_type", None)
+        if task not in ("classifier", "regressor"):
+            task = "classifier" if hasattr(estimator, "predict_proba") else "regressor"
+        classes = None
+        if task == "classifier":
+            labels = getattr(estimator, "classes_", None)
+            if labels is not None:
+                import numpy as np  # local: keeps this module's import surface light
+
+                classes = np.asarray(labels).tolist()
         return {
             "client_feature_names": None if names is None else [str(name) for name in names],
             "n_features_client": int(getattr(self.pipeline, "n_features_client_", 0)),
             "n_features_transformed": int(getattr(self.pipeline, "n_features_transformed_", 0)),
+            "task": task,
+            "classes": classes,
         }
 
     def provenance(self) -> dict[str, Any]:
@@ -344,6 +362,10 @@ class HEModelBundle:
             configuration={
                 "estimator": self.estimator_name,
                 "estimator_step": self.pipeline.fhe_estimator_name,
+                # The client SDK and the serving runtime address a bundle by
+                # (task_name, model_version); the version has to live in the manifest,
+                # not only in the registry index.
+                "model_version": self.model_version,
                 "metrics": self.metrics,
                 "fhe": self.provenance(),
                 "bundle_format_version": BUNDLE_FORMAT_VERSION,
@@ -462,11 +484,25 @@ def save_he_bundle(bundle: HEModelBundle, path: str | Path, *, overwrite: bool =
     return bundle.save(path, overwrite=overwrite)
 
 
-def verify_he_bundle(path: str | Path) -> dict[str, Any]:
+def verify_he_bundle(
+    path: str | Path, *, allow_missing: tuple[str, ...] = ()
+) -> dict[str, Any]:
     """Check every artifact's SHA-256 and the manifest's own digest.
 
-    Returns a dict verdict. Raises :class:`HEBundleIntegrityError` on any mismatch: a
-    tampered or truncated artifact must never be loaded silently.
+    Args:
+        path: Bundle directory.
+        allow_missing: Artifact names a caller legitimately does not have. The client
+            SDK uses this for a ``client-specs`` extraction, which by design omits
+            ``server.zip`` and ``quantized_model.joblib``; everything present is still
+            checksum-verified and the manifest digest still has to match.
+
+    Returns:
+        A dict verdict, including the artifacts that were absent.
+
+    Raises:
+        HEBundleIntegrityError: On a missing (non-allowed) artifact, a checksum
+            mismatch, or a manifest-digest mismatch. A tampered or truncated artifact
+            must never be loaded silently.
     """
     directory = Path(path)
     if not directory.is_dir():
@@ -483,9 +519,13 @@ def verify_he_bundle(path: str | Path) -> dict[str, Any]:
         raise HEBundleIntegrityError(f"{sidecar.name} records no artifact checksums")
 
     checks: list[dict[str, Any]] = []
+    missing: list[str] = []
     for entry in artifacts:
         target = directory / entry["path"]
         if not target.is_file():
+            if entry["path"] in allow_missing:
+                missing.append(entry["path"])
+                continue
             raise HEBundleIntegrityError(f"artifact missing: {entry['path']}")
         actual = sha256_file(target)
         if actual != entry["sha256"]:
@@ -506,6 +546,7 @@ def verify_he_bundle(path: str | Path) -> dict[str, Any]:
         "verified": True,
         "path": str(directory),
         "artifacts": checks,
+        "missing_allowed": missing,
         "manifest_digest": recorded_digest,
         "target": (payload.get("configuration") or {}).get("fhe", {}).get("target"),
     }
