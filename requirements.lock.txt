@@ -10,8 +10,9 @@
 # Verified environment:
 #   interpreter : CPython 3.11.15 (uv-managed)
 #   platform    : linux x86_64, glibc 2.39 (manylinux_2_28 wheel)
-#   verified    : pytest (4 Tier-1 + 1 Tier-2 test), ruff check, editable install
+#   verified    : pytest (37 tests: 36 Tier-1 + 1 Tier-2), ruff check, editable install
 #   venv size   : 2.2 GB
+#   added       : SKSurrogate==0.8.2 + peewee (Phase 2 search core dependency)
 #
 # NOTE on torch: the lock pins torch==2.3.1+cpu, i.e. the CPU-only wheel from
 # https://download.pytorch.org/whl/cpu. Plain `concrete-ml==1.9.0` pulls the CUDA
@@ -85,6 +86,7 @@ opentelemetry-api==1.46.2
 packaging==26.4
 pandas==2.0.3
 patsy==1.0.3
+peewee==4.5.3
 pillow==13.0.0
 pluggy==1.7.0
 protobuf==5.29.6
@@ -110,6 +112,7 @@ six==1.17.0
 skl2onnx==1.21.0
 skops==0.5.0
 skorch==0.11.0
+sksurrogate==0.8.2
 starlette==1.11.2
 statsmodels==0.15.0
 sympy==1.14.0

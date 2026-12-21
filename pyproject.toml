@@ -44,6 +44,8 @@ dependencies = [
     # --- FHE stack (exact pins: concrete-ml pins these itself) ---
     "concrete-ml==1.9.0",
     "concrete-python==2.10.0",
+    # --- search core (Phase 2 subclasses it rather than vendoring it) ---
+    "SKSurrogate>=0.8.2",
     # --- scientific computing core ---
     "numpy==1.26.4",
     "scipy>=1.10.1,<1.18",

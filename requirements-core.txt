@@ -23,6 +23,13 @@
 concrete-ml==1.9.0
 concrete-python==2.10.0
 
+# Phase 2 subclasses SKSurrogate's search core (SurrogateRandomCV, EOA/AML,
+# BaseSample, audit export) instead of duplicating it. Its only hard deps beyond
+# ours are peewee and tqdm; numpy/scipy/pandas/scikit-learn are already pinned
+# above, so install this with `--no-deps` in a pinned environment and add
+# peewee/tqdm explicitly — a plain resolve would let pip pull numpy off its pin.
+SKSurrogate>=0.8.2
+
 numpy==1.26.4
 scipy>=1.10.1,<1.18
 pandas==2.0.3
