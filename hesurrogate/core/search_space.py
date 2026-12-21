@@ -63,7 +63,12 @@ class FHEParameterSpace:
             integers, but 2–8 is where tabular models stay within accumulator budget
             without rounding; widen deliberately, not by default.
         rounding_bits: Candidate values for ``rounding_threshold_bits`` (``None``
-            disables accumulator rounding). Used to keep deeper circuits compilable.
+            disables accumulator rounding). **Defaults to ``(None,)`` because the knob
+            does not exist for the sklearn catalogue**: ``concrete.ml.sklearn``
+            estimators' ``compile()`` has no ``rounding_threshold_bits`` parameter on
+            concrete-ml 1.9 — only the torch/Brevitas/ONNX compile helpers do (Phase
+            1.3). Widen this to e.g. ``(None, 4, 5, 6)`` only for adapter-backed
+            pipelines, or the search spends every such candidate on a rejection.
         rounding_method: Concrete's rounding method; ``"approximate"`` is faster and
             less exact, ``"exact"`` preserves bit-equality at a latency cost.
         error_modes: Which PBS-error knob may be sampled — Concrete rejects supplying
@@ -81,7 +86,7 @@ class FHEParameterSpace:
     """
 
     n_bits: tuple[int, int] = (2, 8)
-    rounding_bits: tuple[int | None, ...] = (None, 4, 5, 6)
+    rounding_bits: tuple[int | None, ...] = (None,)
     rounding_method: str = "approximate"
     error_modes: tuple[str, ...] = ("p_error", "global_p_error")
     error_rate: tuple[float, float] = (1e-4, 1e-1)

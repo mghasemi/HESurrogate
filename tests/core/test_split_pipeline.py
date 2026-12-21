@@ -352,6 +352,19 @@ def test_compile_warns_on_a_tiny_calibration_set():
         pipe.compile(X[:5])
 
 
+def test_rounding_threshold_bits_is_refused_with_an_explanation_for_sklearn_estimators():
+    """concrete.ml.sklearn compile() has no rounding knob — say so, don't TypeError."""
+    X, y = _blobs()
+    pipe = _pipeline().fit(X, y)
+    assert pipe.supports_rounding_threshold_bits() is False
+
+    with pytest.raises(ValueError, match="not supported by this terminal estimator"):
+        pipe.compile(X, rounding_threshold_bits={"n_bits": 6, "method": "approximate"})
+    # The message must point at where the knob *does* exist.
+    with pytest.raises(ValueError, match="concrete.ml.torch.compile"):
+        pipe.compile(X, rounding_threshold_bits={"n_bits": 6, "method": "approximate"})
+
+
 @pytest.mark.fhe_execute
 def test_encrypted_execution_matches_simulation_through_the_pipeline():
     """Tier 2: the boundary survives the real cryptographic path."""

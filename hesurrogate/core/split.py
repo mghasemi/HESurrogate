@@ -333,6 +333,7 @@ class SplitFHEPipeline(Pipeline):
         *,
         p_error: float | None = None,
         global_p_error: float | None = None,
+        rounding_threshold_bits: dict[str, Any] | None = None,
         configuration: Any = None,
         ciphertext_format: Any = None,
         artifacts: Any = None,
@@ -351,6 +352,15 @@ class SplitFHEPipeline(Pipeline):
                 ``global_p_error`` (enforced by Concrete ML).
             global_p_error: Whole-circuit error probability. Not honoured in
                 simulation mode (concrete-ml sets it to 0 there).
+            rounding_threshold_bits: Accumulator rounding, e.g.
+                ``{"n_bits": 6, "method": "approximate"}``. **Only available when the
+                terminal estimator's own ``compile()`` accepts it** — which is true for
+                the torch/Brevitas/ONNX adapters, and false for every
+                ``concrete.ml.sklearn`` estimator on concrete-ml 1.9 (their ``compile``
+                signature is ``configuration, ciphertext_format, artifacts, show_mlir,
+                p_error, global_p_error, verbose, device``). Passing it here for an
+                sklearn estimator raises with that explanation rather than surfacing a
+                bare ``TypeError`` from inside Concrete.
             configuration: A ``concrete.fhe.Configuration``; mutually exclusive with
                 the explicit ``p_error``/``global_p_error`` knobs.
             ciphertext_format: ``"concrete"`` (default) or ``"tfhe-rs"`` (Phase 7).
@@ -375,6 +385,9 @@ class SplitFHEPipeline(Pipeline):
             "verbose": verbose,
             "device": device,
         }
+        if rounding_threshold_bits is not None:
+            self._require_rounding_support(rounding_threshold_bits)
+            kwargs["rounding_threshold_bits"] = rounding_threshold_bits
         if configuration is not None:
             kwargs["configuration"] = configuration
         if ciphertext_format is not None:
@@ -387,11 +400,39 @@ class SplitFHEPipeline(Pipeline):
         self.fhe_circuit_ = circuit
         self.calibration_n_rows_ = int(Xt.shape[0])
         self.calibration_fingerprint_ = _fingerprint(Xt)
+        json_safe = (int, float, str, bool, dict, list, type(None))
         self.compile_params_ = {
-            k: (v if isinstance(v, (int, float, str, bool, type(None))) else type(v).__name__)
-            for k, v in kwargs.items()
+            k: v if isinstance(v, json_safe) else type(v).__name__ for k, v in kwargs.items()
         }
         return circuit
+
+    def supports_rounding_threshold_bits(self) -> bool:
+        """Whether the terminal estimator's ``compile()`` accepts rounding control.
+
+        ``concrete.ml.sklearn`` estimators do **not** (verified: their ``compile``
+        signature has no such parameter); the torch/Brevitas/ONNX helpers do. Ask this
+        before spending a compile attempt on a knob that cannot reach the circuit.
+        """
+        import inspect
+
+        try:
+            parameters = inspect.signature(self.fhe_estimator.compile).parameters
+        except (TypeError, ValueError):  # pragma: no cover - exotic callables
+            return False
+        return "rounding_threshold_bits" in parameters
+
+    def _require_rounding_support(self, rounding_threshold_bits: Any) -> None:
+        if self.supports_rounding_threshold_bits():
+            return
+        raise ValueError(
+            "rounding_threshold_bits is not supported by this terminal estimator "
+            f"({type(self.fhe_estimator).__name__}). On concrete-ml 1.9 the sklearn "
+            "estimators' compile() accepts configuration, ciphertext_format, artifacts, "
+            "show_mlir, p_error, global_p_error, verbose and device only — the knob "
+            "exists on concrete.ml.torch.compile helpers (torch/Brevitas/ONNX adapters, "
+            "Phase 1.3). For an sklearn estimator, express accumulator rounding through "
+            "a concrete.fhe.Configuration instead."
+        )
 
     def _validate_calibration_inputset(self, Xt: np.ndarray) -> None:
         if Xt.ndim != 2:

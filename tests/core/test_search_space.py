@@ -33,7 +33,10 @@ def test_domains_are_sk_surrogate_domain_objects():
 
     rounding = domains["fhe_rounding_bits"]
     assert isinstance(rounding, Categorical)
-    assert rounding.items == [None, 4, 5, 6]
+    # Default is (None,) only: concrete.ml.sklearn compile() has no such knob.
+    assert rounding.items == [None]
+    widened = fhe_domains(FHEParameterSpace(rounding_bits=(None, 4, 6)))["fhe_rounding_bits"]
+    assert widened.items == [None, 4, 6]
 
     rate = domains["fhe_error_rate"]
     assert isinstance(rate, Real) and rate.scale == "log"
