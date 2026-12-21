@@ -8,7 +8,7 @@ as one parent task per phase and one subtask per numbered plan item.
 | Server | `http://192.168.1.70:3456` |
 | Project | **HESurrogate — FHE-compatible SKSurrogate** |
 | Project id | **42** |
-| Tasks | 39 (9 phase parents + 30 subtasks) |
+| Tasks | 40 (9 phase parents + 31 subtasks) |
 
 ## Task ids
 
@@ -21,6 +21,7 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | `P0.1` | 1015 |
 | `P0.2` | 1016 |
 | `P0.3` | 1017 |
+| `P0.4` | 1053 |
 | `P1` | 1018 |
 | `P1.1` | 1019 |
 | `P1.2` | 1020 |
@@ -56,6 +57,16 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | `P8.1` | 1050 |
 | `P8.2` | 1051 |
 | `P8.3` | 1052 |
+
+## Status snapshot (2026-12-21)
+
+| Item | State |
+| :--- | :--- |
+| P0.1, P0.2 (amd64), P0.3 | done |
+| P0.4 (linux/arm64) | **open — blocked upstream** (no aarch64 wheel; Zama image amd64-only) |
+| P1.1, P1.2 | done |
+| P1.3 | open (Brevitas QAT / ONNX adapters) |
+| P2–P8 | not started |
 
 ## Conventions
 
