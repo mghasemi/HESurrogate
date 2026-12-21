@@ -1,0 +1,162 @@
+# HESurrogate
+
+**A Concrete-ecosystem analogue of [SKSurrogate](https://github.com/mghasemi/sksurrogate) for
+privacy-preserving AutoML and surrogate optimization.**
+
+HESurrogate keeps SKSurrogate's optimization core — surrogate-assisted hyperparameter search
+(`SurrogateRandomCV`), evolutionary pipeline search (`EOA`/`AML`), reproducible model packaging
+(`ModelBundle` + schema-v2 `ExperimentManifest`), and post-hoc diagnostics — and re-targets it at
+models that can be compiled to **Fully Homomorphic Encryption** circuits with Zama's
+[Concrete](https://github.com/zama-ai/concrete) / [Concrete ML](https://github.com/zama-ai/concrete-ml)
+stack.
+
+> **Status: Phase 0 (bootstrap).** The repository, pinned environment and dual-tier CI skeleton
+> exist; no search, compilation or packaging code is implemented yet.
+
+## Why this is not just "SKSurrogate with a different estimator"
+
+FHE imposes hard computational and cryptographic boundaries, so two invariants govern every module
+and every future PR:
+
+1. **Plaintext search, simulated evaluation.** The outer surrogate optimizer and the evolutionary
+   search run in plaintext. Candidate models are scored through Concrete ML's simulation mode
+   (`fhe="simulate"` / Virtual Library), which reproduces quantization loss and Programmable
+   Bootstrapping (PBS) noise *without* paying encrypted-execution latency during cross-validation.
+2. **Strict client/server split.** A pipeline is partitioned at the FHE boundary into a
+   `client_preprocessor` (all steps `pipeline[:-1]`, arbitrary scikit-learn) and an `fhe_estimator`
+   (`pipeline[-1]`, compilable by Concrete ML). Nothing else may cross the boundary; the server never
+   sees plaintext features.
+
+Deliberately excluded from the server runtime: live drift monitoring on encrypted traffic, encrypted
+general retraining, heterogeneous stacking ensembles, and recursive encrypted forecasting.
+
+## Environment
+
+| Item | Value |
+| :--- | :--- |
+| Reference interpreter | **CPython 3.11.15** (uv-managed) |
+| Virtual environment | `.venv/` at the repository root (git-ignored) |
+| `concrete-ml` | `1.9.0` (declares `requires_python >=3.8.1,<3.13`) |
+| `concrete-python` | `2.10.0` |
+| Wheel platform | **`linux/amd64`** (`manylinux_2_28_x86_64` only — see below) |
+| Host tested | Ubuntu, glibc 2.39, x86_64 |
+| `.venv` size | **2.2 GB** (with the CPU-only torch wheel) |
+
+### Create / rebuild the environment
+
+```bash
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+# Lean torch: the default `torch==2.3.1` wheel is the CUDA build and drags in ~2.8 GB
+# of nvidia-* packages that PBS execution never touches. The CPU wheel is equivalent
+# for Concrete ML and cuts the venv from ~6.2 GB to ~2.2 GB.
+uv pip install --python .venv/bin/python --index-url https://download.pytorch.org/whl/cpu \
+    --reinstall-package torch torch==2.3.1
+uv pip install --python .venv/bin/python -e . --no-deps
+```
+
+`requirements.lock.txt` is the exact transitive freeze of the environment that Phase 0 was verified
+against; `requirements-dev.txt` is the human-maintained tier set. Reproduce a byte-identical
+environment with:
+
+```bash
+uv pip install --python .venv/bin/python -r requirements.lock.txt
+```
+
+### Verified API facts (they change the plan's wording)
+
+Measured on `concrete-ml 1.9.0` / `concrete-python 2.10.0`, not assumed:
+
+| Claim in the plan | What the code actually does |
+| :--- | :--- |
+| "evaluate candidates with `fhe="simulate"` without compiling" | `fhe="simulate"` replays the **compiled** circuit (`fhe_circuit.simulate`); it raises `AttributeError: ... is not compiled` otherwise. Compiling a 4-feature logistic regression takes **0.05 s**, so Tier 1 compiles *small* models and only expensive compiles are gated. |
+| circuit profiler reads a `max_bit_width` property | it is a **method**: `circuit.graph.maximum_integer_bit_width()` |
+| `concrete.__version__` | does not exist — use `importlib.metadata.version("concrete-python")` |
+| Virtual Library as a separate execution backend | `use_virtual_lib` is gone from the 1.x `Configuration`; simulation *is* the compiled-circuit interpreter. `Configuration` still exposes `p_error`, `global_p_error`, `detect_overflow_in_simulation`, `security_level`, `use_gpu` — the parameters Phase 2.1 will search over. |
+
+### Running code (important on this machine)
+
+The interactive shell leaks a `PYTHONPATH` pointing at Hermes' own Python 3.14 environment, which
+shadows the project venv. Always invoke the interpreter directly, with `PYTHONPATH` cleared:
+
+```bash
+env -u PYTHONPATH ./.venv/bin/python -m pytest -q
+env -u PYTHONPATH ./.venv/bin/jupyter lab        # Phase 8 notebooks
+```
+
+## Dependency tiers
+
+| File | Contents | Who needs it |
+| :--- | :--- | :--- |
+| `requirements-core.txt` | `concrete-ml==1.9.0`, `concrete-python==2.10.0`, `numpy==1.26.4`, `pandas==2.0.3`, `scikit-learn==1.5.0`, `scipy`, `joblib` | `pip install hesurrogate` |
+| `requirements-extras.txt` | SALib, eli5, matplotlib, category-encoders, tqdm | explainability / sensitivity / plots |
+| `requirements-api.txt` | FastAPI, uvicorn, python-multipart | control plane (`api/`), web UI |
+| `requirements-dev.txt` | all of the above + pytest, xdist, httpx, pygments, ruff | contributors, CI, Docker |
+| `requirements.txt` | umbrella `-r` include of the dev tier | convenience |
+| `requirements.lock.txt` | full transitive freeze (generated) | exact reproduction |
+
+**Note on the plan's `[torch]` and `[onnx]` extras:** `concrete-ml` 1.9.0 hard-requires
+`torch==2.3.1`, `onnx==1.17.0`, `onnxruntime==1.18`, `brevitas==0.10.2`, `skorch==0.11.0` and
+`hummingbird-ml`. Those extras therefore collapse into the core install; `pyproject.toml` keeps them
+as documented no-ops so downstream `pip install "hesurrogate[torch]"` stays valid if upstream
+unbundles them.
+
+### Architecture constraint (read before designing the registry)
+
+`concrete-python` publishes, for Linux, **x86_64 `manylinux_2_28` wheels only** (macOS also gets
+arm64 wheels; Linux arm64 does not). A compiled `server.zip` is
+architecture-specific, so on this machine every artifact targets `linux/amd64`. Producing
+`linux/arm64` circuits requires the `zamaorg/concrete-ml` Docker image on an arm64 host — that is why
+the manifest carries `os` / `arch` metadata and why `HEModelRegistry` blocks promoting an artifact
+across architectures (implementation plan §2 Phase 4).
+
+## Repository layout
+
+```
+hesurrogate/
+├── core/        surrogate search, EOA/AML, SplitFHEPipeline          (Phases 1–2)
+├── adapters/    Concrete ML catalogue, PyTorch/Brevitas QAT, ONNX    (Phase 1)
+├── compiler/    inputset calibration, compilation, circuit profiler  (Phases 2–3)
+├── bundle/      HEModelBundle, ExperimentManifest, HEModelRegistry   (Phase 4)
+├── explain/     simulation-backed explainability, ALE, SALib         (Phase 5)
+└── runtime/     client crypto SDK, server FHE runtime                (Phase 6)
+api/             control plane (FastAPI host app, not packaged)
+webui/           control-plane UI (Phase 6)
+hesurrogate_mcp/ MCP server exposing search/diagnostics/compile status
+tests/           Tier-1 (simulate) test suite
+```
+
+## Testing: two tiers
+
+| Tier | Trigger | Scope | Workflow |
+| :--- | :--- | :--- | :--- |
+| **1 — fast** | every push / PR | search loops, pipeline splitting, manifest serialization, `fhe="simulate"` scoring | `.github/workflows/ci.yml` |
+| **2 — nightly** | `cron 03:17Z` + manual | real `model.compile()`, key generation, `fhe="execute"` on `N_TEST_FHE = 1..5`, simulation-vs-encrypted bit-exactness | `.github/workflows/fhe-nightly.yml` |
+
+Tier-2 tests are opt-in by marker: `pytest -m "not fhe_compile and not fhe_execute"` runs Tier 1.
+
+```bash
+env -u PYTHONPATH ./.venv/bin/python -m pytest -q            # Tier 1
+env -u PYTHONPATH ./.venv/bin/python -m pytest -m fhe_compile # Tier 2 (once tests exist)
+```
+
+## Local-only reference material
+
+Two artifacts live in the checkout but are **deliberately git-ignored** (see `.gitignore`):
+
+| Path | What it is |
+| :--- | :--- |
+| `hesurrogate_implementation_plan.md` | the canonical, phased implementation spec (this repository's roadmap) |
+| `ConcreteDocs/` | the Concrete / Concrete ML / TFHE-rs / XGBoost / Zama-protocol reference corpus (9 markdown volumes + 5 PDFs) |
+
+Read them from disk; do not expect them in a clone. `AGENTS.md` records the same paths for agents.
+
+## Roadmap
+
+Phases 0–8 are specified in `hesurrogate_implementation_plan.md`; progress is tracked in the Vikunja
+project **HESurrogate — FHE-compatible SKSurrogate**.
+
+## License
+
+MIT — same licence as the sibling SKSurrogate project. Concrete ML itself is Apache-2.0 and is used
+as an unmodified dependency.
