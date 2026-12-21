@@ -1,0 +1,76 @@
+{
+  "bundle": {
+    "bytes": {
+      "client.zip": 2707,
+      "preprocessor.joblib": 946,
+      "quantized_model.joblib": 2297,
+      "server.zip": 2363
+    },
+    "compile_s": 0.0518,
+    "register_s": 0.0215
+  },
+  "client": {
+    "evaluation_keys_bytes": 64,
+    "keygen_s": 0.0029,
+    "payload_bytes_per_row": [
+      360,
+      360,
+      360,
+      360,
+      360,
+      360,
+      360,
+      360,
+      360,
+      360
+    ],
+    "request_fingerprint_chars": 64
+  },
+  "host": {
+    "features": 4,
+    "numpy": "1.26.4",
+    "python": "3.11.15",
+    "rows": 80,
+    "seed": 0
+  },
+  "http": {
+    "client_specs_archive_bytes": 4444,
+    "client_specs_s": 0.0091,
+    "predict_10_rows_s": 0.0804
+  },
+  "process_hop_s": 0.654,
+  "server": {
+    "agreement_with_simulate": 1.0,
+    "decrypt_10_rows_s": 0.0083,
+    "first_load_s": 0.0614,
+    "response_bytes_per_row": [
+      7824,
+      7824,
+      7824,
+      7824,
+      7824,
+      7824,
+      7824,
+      7824,
+      7824,
+      7824
+    ],
+    "run_10_rows_s": 0.0195,
+    "run_s_per_row": 0.0019
+  },
+  "threads": {
+    "applied": {},
+    "existing": {
+      "MKL_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1"
+    },
+    "threads": 1
+  },
+  "tree_circuit": {
+    "programmable_bootstrap_count": 9,
+    "size_of_bootstrap_keys": 248365056,
+    "size_of_keyswitch_keys": 62545920,
+    "size_of_secret_keys": 40256
+  }
+}

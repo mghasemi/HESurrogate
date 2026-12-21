@@ -73,7 +73,32 @@ a compiled-concrete wheel.
    hesurrogate.explain.report
 ```
 
-## Reserved packages
+## Serving runtime (Phase 6)
 
-`hesurrogate.runtime` (Phase 6) currently holds only its package docstring; it appears
-here once it has public API.
+```{eval-rst}
+.. autosummary::
+   :toctree: _generated
+   :nosignatures:
+
+   hesurrogate.runtime.protocol
+   hesurrogate.runtime.client
+   hesurrogate.runtime.server.server
+   hesurrogate.runtime.server.policy
+```
+
+## Control plane (Phase 6)
+
+```{eval-rst}
+.. autosummary::
+   :toctree: _generated
+   :nosignatures:
+
+   hesurrogate.control.experiments
+   hesurrogate.control.fidelity
+   hesurrogate.control.worker
+```
+
+`api/` (FastAPI control plane), `webui/index.html` (dashboard) and `hesurrogate_mcp/`
+(MCP server) are **host applications**, not importable library modules: they need the
+`[api]` / `[mcp]` extras and are documented in `phase6-design.md` rather than generated
+from docstrings.

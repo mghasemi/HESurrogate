@@ -188,7 +188,17 @@ the Docs.
   `predict_proba_float` / `float_representation` now expose the genuine float reference.
   Design + measured numbers: `docs/phase5-design.md`, snapshot
   `benchmarks/p5_explainability.json`.
-- **Phases 6–8: not started.** Three facts worth carrying forward:
+- **Phase 6 — complete for the single-terminal-step runtime (P6.1–P6.4).**
+  `runtime/protocol.py` (framed ciphertexts), `runtime/client/` (`HEModelClient`: schema
+  validation, transform, per-row encrypt/decrypt, client audit hooks),
+  `runtime/server/` (`HEModelServer`, `RuntimePool`, checksum + architecture gates,
+  thread policy, FastAPI host with `client-specs` / `predict-fhe`), `runtime/server/policy.py`
+  (§6.4 exclusions as data), `control/` (experiment runner, bundle-fidelity helper,
+  process hop), `api/` (control plane), `webui/index.html` (dashboard),
+  `hesurrogate_mcp/` (MCP tools). Design + measured numbers: `docs/phase6-design.md`,
+  snapshot `benchmarks/p6_serving.json`. Hybrid multi-segment models are **not** delivered:
+  recorded as P6.2b with a dedicated-design entry condition.
+- **Phases 7–8: not started.** Four facts worth carrying forward:
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
     count came from.
@@ -197,3 +207,8 @@ the Docs.
     declared dependency for exactly this reason (`bundle/he_bundle.py`).
   * SALib 1.5.1's δ estimator calls `np.trapezoid`, which the pinned numpy 1.26.4 lacks; the
     local estimator in `explain/sensitivity.py` replaces it and a test pins the failure.
+  * **Compilation only works in a process's main thread.** concrete-python's tracer keeps
+    `tag_context` in a thread-local initialised at import; compiling in a worker thread raises
+    `AttributeError: '_thread._local' object has no attribute 'stack'`. Web handlers and MCP
+    tools are worker threads, so compile-bearing work goes through
+    `hesurrogate.control.worker.run_in_subprocess`.

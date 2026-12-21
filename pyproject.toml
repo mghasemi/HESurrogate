@@ -83,6 +83,11 @@ onnx = []
 mlflow = [
     "mlflow>=2.9",
 ]
+# MCP server (Phase 6.3). The SDK is a host-application dependency: importing
+# `hesurrogate_mcp.server` without it raises a message naming this extra.
+mcp = [
+    "mcp>=2",
+]
 # Documentation build (the Sphinx stack only; Read the Docs installs
 # requirements-docs.txt, which also carries the import surface autodoc needs).
 docs = [
