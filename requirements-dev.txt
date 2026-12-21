@@ -14,3 +14,10 @@ pytest-xdist>=3.5
 httpx>=0.27
 pygments>=2.17
 ruff>=0.5
+
+# Example notebooks (Phase 8.1): notebooks/ are executed headlessly with nbclient, which
+# needs a kernel (ipykernel). They are declared here because a notebook that imports a
+# package no requirements file mentions dies in its first cell everywhere but the dev venv.
+nbformat>=5.9
+nbclient>=0.9
+ipykernel>=6.25

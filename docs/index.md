@@ -14,6 +14,7 @@ on an encrypted server without the server ever seeing the features.
 :maxdepth: 2
 
 architecture
+notebooks
 phase1-3-design
 phase2-design
 phase3-design
