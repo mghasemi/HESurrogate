@@ -98,6 +98,19 @@ a compiled-concrete wheel.
    hesurrogate.control.worker
 ```
 
+## Hybrid structure (P6.2b)
+
+```{eval-rst}
+.. autosummary::
+   :toctree: _generated
+   :nosignatures:
+
+   hesurrogate.adapters.hybrid
+   hesurrogate.bundle.hybrid_bundle
+   hesurrogate.runtime.client.hybrid
+   hesurrogate.compiler.hybrid_stage
+```
+
 `api/` (FastAPI control plane), `webui/index.html` (dashboard) and `hesurrogate_mcp/`
 (MCP server) are **host applications**, not importable library modules: they need the
 `[api]` / `[mcp]` extras and are documented in `phase6-design.md` rather than generated

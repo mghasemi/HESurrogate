@@ -1,0 +1,92 @@
+{
+  "host": {
+    "features": 4,
+    "python": "3.11.15",
+    "rows": 40,
+    "seed": 0,
+    "torch": "2.3.1+cpu"
+  },
+  "one_segment": {
+    "bundle_bytes": {
+      "client_model.pth": 1548,
+      "linear1/po_1_4_pc/client.zip": 2878,
+      "linear1/po_1_4_pc/server.zip": 2272,
+      "mlp.hybridbundle.manifest.json": 3491
+    },
+    "bundle_save_s": 0.0224,
+    "bundle_verify_s": 0.0002,
+    "calibration_warnings": [],
+    "compile_s": 0.6015,
+    "complete_model_omitted": true,
+    "decisions_agree_fraction": 1.0,
+    "modules": [
+      "linear1"
+    ],
+    "n_bits": 4,
+    "passed": true,
+    "profiles": [
+      {
+        "module": "linear1",
+        "shapes": {
+          "default": {
+            "complexity": 733.0,
+            "key_switch_count": 0,
+            "max_integer_bit_width": 8,
+            "n_bits": 4,
+            "programmable_bootstrap_count": 0
+          }
+        }
+      }
+    ],
+    "verify_s": 0.089
+  },
+  "two_segments": {
+    "bundle_bytes": {
+      "client_model.pth": 984,
+      "linear1/po_1_4_pc/client.zip": 2878,
+      "linear1/po_1_4_pc/server.zip": 2272,
+      "linear2/po_1_8_pc/client.zip": 2738,
+      "linear2/po_1_8_pc/server.zip": 2246,
+      "mlp.hybridbundle.manifest.json": 4210
+    },
+    "bundle_save_s": 0.0181,
+    "bundle_verify_s": 0.0002,
+    "calibration_warnings": [],
+    "compile_s": 0.1242,
+    "complete_model_omitted": true,
+    "decisions_agree_fraction": 0.8,
+    "modules": [
+      "linear1",
+      "linear2"
+    ],
+    "n_bits": 4,
+    "passed": false,
+    "profiles": [
+      {
+        "module": "linear1",
+        "shapes": {
+          "default": {
+            "complexity": 733.0,
+            "key_switch_count": 0,
+            "max_integer_bit_width": 8,
+            "n_bits": 4,
+            "programmable_bootstrap_count": 0
+          }
+        }
+      },
+      {
+        "module": "linear2",
+        "shapes": {
+          "default": {
+            "complexity": 704.0,
+            "key_switch_count": 0,
+            "max_integer_bit_width": 7,
+            "n_bits": 4,
+            "programmable_bootstrap_count": 0
+          }
+        }
+      }
+    ],
+    "verify_s": 0.1141
+  }
+}

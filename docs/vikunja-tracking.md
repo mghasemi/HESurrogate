@@ -8,7 +8,7 @@ as one parent task per phase and one subtask per numbered plan item.
 | Server | `http://192.168.1.70:3456` |
 | Project | **HESurrogate — FHE-compatible SKSurrogate** |
 | Project id | **42** |
-| Tasks | 41 (9 phase parents + 32 subtasks) |
+| Tasks | 43 (9 phase parents + 34 subtasks) |
 
 ## Task ids
 
@@ -51,6 +51,8 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | `P6.3` | 1044 |
 | `P6.4` | 1045 |
 | `P6.2b` | 1054 |
+| `P6.2b.1` | 1055 |
+| `P6.2b.2` | 1056 |
 | `P7` | 1046 |
 | `P7.1` | 1047 |
 | `P7.2` | 1048 |
@@ -71,7 +73,8 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | P4.1–P4.4, P4 | done (.hebundle layout, manifest provenance, fail-closed verify/load, architecture gate) |
 | P5.1–P5.3, P5 | done (simulation-bound diagnostics, float-vs-FHE fidelity, report bundle) |
 | P6.1–P6.4 | done (client SDK, FHE runtime, control plane + dashboard + MCP, exclusions) |
-| P6.2b (hybrid multi-segment runtime) | **open — deferred** (needs per-module circuits + address routing; not a single terminal step) |
+| P6.2b.1 (hybrid adapter, bundle, simulate gate) | done |
+| P6.2b.2 (hybrid runtime, key lifecycle, encrypted gate) | **open** (entry: P6.2b.1 bundle format) |
 | P6 | open (P6.2b only) |
 | P7–P8 | not started |
 
@@ -81,10 +84,11 @@ API pages generated from the docstrings. The Phase 8.3 deliverable is therefore 
 landed early — what remains there is the notebook suite (P8.1), the benchmark suite (P8.2)
 and hosting the built site.
 
-Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 212 tests, ~110 s;
-the full suite (219, including seven Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
+Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 235 tests, ~130 s;
+the full suite (242, including seven Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
 this host. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
-runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin).
+runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin);
+P6.2b.1 added 23 (hybrid adapter, bundle + leak guards, client loading, simulate gate).
 
 ## Conventions
 

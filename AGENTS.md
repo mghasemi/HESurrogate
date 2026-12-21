@@ -37,6 +37,11 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
    plaintext, client side). `fhe_estimator` = `pipeline[-1]` (must implement Concrete ML's
    quantization/compilation interface). Nothing else crosses the FHE boundary. The server must never
    receive plaintext features.
+   *Hybrid exception (P6.2b):* a `HybridSplitPipeline` has no terminal estimator — the client holds
+   the model and its non-remote weights, and only named `named_modules()` segments carry weights and
+   circuits on the server. Hybrid bundles are a distinct structure (`structure="hybrid"`), are not
+   accepted by `SplitFHEPipeline` consumers, and keep the same rule that features and the private
+   key never leave the client.
 3. **Never conflate simulation with encrypted execution.** A `fhe="simulate"` number, a clean
    `model.compile()` return, and a cryptographically executed result are three different claims.
    Report which one a number came from, every time. A compiled circuit that reproduces simulated
@@ -198,6 +203,19 @@ the Docs.
   `hesurrogate_mcp/` (MCP tools). Design + measured numbers: `docs/phase6-design.md`,
   snapshot `benchmarks/p6_serving.json`. Hybrid multi-segment models are **not** delivered:
   recorded as P6.2b with a dedicated-design entry condition.
+- **P6.2b.1 — complete.** `adapters/hybrid.py` (`HybridSplitPipeline`, `structure="hybrid"`),
+  `bundle/hybrid_bundle.py` (`.hybridbundle`: client model + per-module/per-shape zips +
+  manifest; `complete_model.pth` deleted and refused on load),
+  `runtime/client/hybrid.py` (`HybridClient`: owns the private key, loads the non-remote
+  weights, refuses a full forward without a runtime) and `compiler/hybrid_stage.py`
+  (calibration warnings + float-vs-simulated gate). Design + measured numbers:
+  `docs/phase6b-design.md`, snapshot `benchmarks/p6b_hybrid.json`. Three measured traps:
+  concrete writes the **full** model next to the client model; the saved state dict lacks
+  the remote segments' weights (so a plain `load_state_dict` fails and the client cannot
+  run a full forward, even `fhe="disable"`); `init_client` is server-driven
+  (`/list_shapes`, `/get_client`, `/add_key`), so simulation is impossible from a saved
+  bundle without a runtime. **P6.2b.2** (HTTP routes + key lifecycle + encrypted gate)
+  remains open.
 - **Phases 7–8: not started.** Four facts worth carrying forward:
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

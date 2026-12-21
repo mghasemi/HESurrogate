@@ -20,6 +20,7 @@ phase3-design
 phase4-design
 phase5-design
 phase6-design
+phase6b-design
 api/index
 vikunja-tracking
 docs-guide
@@ -117,6 +118,7 @@ loaded = load_he_bundle("build/toy.hebundle")     # checksums verified, circuit 
 | {doc}`phase4-design` | bundle layout, provenance, the architecture-gated registry |
 | {doc}`phase5-design` | simulated explainability, sensitivity, conformal intervals, fidelity reports |
 | {doc}`phase6-design` | client SDK, FHE runtime, wire format, control plane, dashboard, exclusions |
+| {doc}`phase6b-design` | hybrid pipelines: per-segment circuits, `.hybridbundle`, client loading, simulate gate |
 | {doc}`phase1-3-design` | torch / Brevitas-QAT / ONNX adapters |
 | {doc}`api/index` | per-module API reference (generated from the docstrings) |
 | {doc}`vikunja-tracking` | how the plan maps to tracked tasks |
