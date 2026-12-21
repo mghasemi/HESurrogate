@@ -136,6 +136,27 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
   `predict_simulate`, `predict_fhe`, `compile`, `fhe_summary`). 22 tests in `tests/core/`, one of them
   Tier 2 (encrypted execution reproduces simulation bit-exactly through the pipeline).
   **Pending: 1.3** (PyTorch/Brevitas QAT + ONNX adapters).
-- Phases 2–8: not started. Phase 2 (`SurrogateRandomCV` with FHE hyperparameters) is next; it needs
-  `SplitFHEPipeline.check_fhe_compatibility()` (already returns problems instead of raising) and the
-  catalogue's `bit_width_params` (already recorded per estimator).
+- **Phase 2 — complete (P2.1–P2.5).** `core/search_space.py` (FHE domains, structural forbidden
+  rules, flat→`compile()` translation), `core/evaluation.py` (`FHEScoringPipeline`: fit-fold
+  calibration, simulate scoring, failure telemetry), `core/objective.py` (`circuit_profile` over
+  the **compiled** circuit + `FHEObjective` budgets), `core/search.py` (`FHESurrogateSearch`,
+  `FHEAML` structural guard, `to_split_pipeline`). Design + measured numbers:
+  `docs/phase2-design.md`.
+- **Phase 3 — complete (P3.1–P3.3).** `compiler/stage.py`: `FHECompilerStage.calibrate/compile/
+  verify`, `DebugArtifacts` capture, and the release gate that compares decisions *and* numeric
+  outputs across plaintext / simulated / encrypted, with two keygens required for encrypted runs.
+  `docs/phase3-design.md`.
+- **Phase 4 — complete (P4.1–P4.4).** `bundle/he_bundle.py` (`.hebundle` directory:
+  `preprocessor.joblib` + `quantized_model.joblib` + `client.zip` + `server.zip` + manifest,
+  atomic write, per-artifact SHA-256, `verify_he_bundle`, `recompile`), `bundle/registry.py`
+  (`HEModelRegistry` with architecture-**blocked** promotion and the recompilation hook),
+  `bundle/mlflow_adapter.py` (optional extra). `docs/phase4-design.md`.
+- **Phases 5–8: not started.** Two facts worth carrying forward:
+  * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
+    `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
+    count came from.
+  * A compiled `concrete.fhe.Circuit` cannot be pickled (ctypes), and concrete-ml's tree models
+    keep a local lambda (`_tree_inference`), so plain `pickle` fails on them. `cloudpickle` is a
+    declared dependency for exactly this reason (`bundle/he_bundle.py`).
+- **Pending in Phase 1: 1.3** (PyTorch/Brevitas QAT + ONNX adapters), which is also what makes
+  `rounding_threshold_bits` reachable at all.

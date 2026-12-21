@@ -35,3 +35,7 @@ scipy>=1.10.1,<1.18
 pandas==2.0.3
 scikit-learn==1.5.0
 joblib>=1.3
+# Phase 4 stores the quantised estimator's fitted state, which includes a closure
+# (concrete.ml's ONNX->numpy tree inference is a local lambda). Plain pickle refuses
+# lambdas by name; cloudpickle serialises them by value. Pure-Python, no build step.
+cloudpickle>=2.2
