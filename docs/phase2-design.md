@@ -1,7 +1,7 @@
 # Phase 2 — FHE-aware surrogate optimization
 
 Implementation design for `hesurrogate_implementation_plan.md` §2 Phase 2 (P2.1–P2.5).
-Status: **P2.1 landed**, P2.2–P2.5 in progress.
+Status: **P2.1–P2.5 landed.**
 
 ## Decisions
 
@@ -92,6 +92,55 @@ A candidate whose circuit cannot compile does not raise: `FHEScoringPipeline.fit
 predictions so the fold yields a finite score. The scorer (P2.4) rejects on the recorded telemetry.
 This is deliberate: an exception here would surface as an unexplained `nan`, and a silent plaintext
 fallback that scored like a clean candidate would be worse than either.
+
+## P2.4 — what the profiler can and cannot see
+
+Measured on this stack while wiring the objective:
+
+| circuit | `programmable_bootstrap_count` | `max_integer_bit_width` | traced nodes |
+| :--- | ---: | ---: | ---: |
+| `LogisticRegression` (4 features, n_bits=4) | 0 | 11 | 9 |
+| `DecisionTreeClassifier` (depth 3) | 15 | 6 | 24 |
+| `RandomForestClassifier` (3 x depth 2) | 66 | 6 | 24 |
+
+So AGENTS.md's "no PBS/TLU counts" is a statement about the **traced op-graph**, and it is
+correct there: the traced graph of the tree above contains `Input` 1, `Constant` 8, `Generic` 15
+— no PBS node exists before lowering. The **compiled circuit** exposes
+`programmable_bootstrap_count`, `key_switch_count`, `complexity` and `circuit.statistics` with
+Concrete's own numbers, and that is what `circuit_profile()` reads. The distinction is now
+enforced by which object the profiler accepts: an uncompiled target reports
+`is_compiled=False` and `None` counters rather than zeros.
+
+Latency stays a proxy: `FHEObjective` times `predict_simulate` per row and labels it
+`"simulated (fhe='simulate') wall clock per row; NOT encrypted latency"`.
+
+## P2.5 — per-fold telemetry has a real limit
+
+`SurrogateRandomCV` returns **scores** from its fold workers, not estimator state. So with
+`n_jobs != 1` the circuit metrics of a single fold cannot reach the parent process at all.
+Rather than pretend otherwise:
+
+* `FHESurrogateSearch` defaults to `n_jobs=1` (compilation is the dominant cost and
+  concrete's compiler is single-threaded anyway);
+* `to_audit_dict()["fhe"]["per_fold_telemetry"]` carries `complete: false` when the ledger
+  came back empty, and names `n_jobs` so a reader can see why;
+* per-trial **parameters** are always available (`evaluation_history_` records them), so the
+  audit still shows which bit-widths and error rates were sampled per trial, and which trials
+  were penalised (score `+FHEPenalty` after the search's sign flip).
+
+`AML` is structural screening only. Its inner search fits a plain sklearn pipeline, so
+`FHEAML`'s scores are plaintext and `to_audit_dict()["fhe"]["scores_are"] = "plaintext"`
+says so. What `FHEAML` *does* enforce is the boundary: every predictive config entry must be
+a catalogue class path (matched on the dotted path — `sklearn.linear_model.LogisticRegression`
+and `concrete.ml.sklearn.LogisticRegression` share a name and only the second compiles), and
+`_validate_sequence` allows exactly one FHE estimator, terminal.
+
+## Bug found mid-search: a sampled endpoint outside the closed range
+
+`Real(1e-4, 1e-1)` returned `0.10000000000000002`; the strict range check in
+`compile_kwargs` rejected it, the wrapper recorded `clear_fallback`, and the candidate was
+penalised for a sampling artefact. `compile_kwargs` now allows a relative ULP slack
+(`1e-9`) and clips into the interval. A rate genuinely outside the space still raises.
 
 ## Non-negotiable rules (inherited from AGENTS.md)
 
