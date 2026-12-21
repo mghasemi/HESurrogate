@@ -155,6 +155,11 @@ class _NeuralFHEAdapter(BaseEstimator):
     #: State keys that cannot be persisted in a bundle (rebuilt lazily on load).
     _bundle_state_excludes: tuple[str, ...] = ()
 
+    #: These adapters' ``fhe="disable"`` path is the *float* forward pass
+    #: (``_plaintext_output``), not the quantised graph — unlike concrete-ml's
+    #: sklearn wrappers, whose ``disable`` mode still quantises.
+    plaintext_is_unquantized: bool = True
+
     def __init__(
         self,
         module: Any = None,

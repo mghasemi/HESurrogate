@@ -259,13 +259,116 @@ class SplitFHEPipeline(Pipeline):
         return np.asarray(self._transform(X), dtype=np.float64)
 
     # ---------------------------------------------------------------- prediction
+    def _float_estimator(self):
+        """The unquantised estimator, when this terminal step exposes one.
+
+        concrete-ml's sklearn wrappers keep the fitted scikit-learn model on
+        ``sklearn_model`` and execute it for a genuine float prediction; the
+        neural adapters declare ``plaintext_is_unquantized`` because their
+        ``fhe="disable"`` path *is* the float module. Anything else has no float
+        path at all (e.g. a compiled ONNX session), and saying so is better than
+        returning a quantised number under a float label.
+        """
+        estimator = self.fhe_estimator
+        model = getattr(estimator, "sklearn_model", None)
+        if model is not None and hasattr(model, "predict"):
+            return model
+        if getattr(estimator, "plaintext_is_unquantized", False):
+            return estimator
+        raise AttributeError(
+            f"{type(estimator).__name__} exposes no unquantised prediction path. "
+            "concrete.ml.sklearn estimators keep it on `sklearn_model`; the HESurrogate "
+            "neural adapters set `plaintext_is_unquantized`. Use `predict_clear` for the "
+            "quantised graph executed with FHE disabled."
+        )
+
+    def has_float_path(self) -> bool:
+        """Whether :meth:`predict_float` can answer for this terminal estimator."""
+        try:
+            self._float_estimator()
+        except AttributeError:
+            return False
+        return True
+
+    def _float_input(self, X):
+        """Transformed input in the representation the float model was fitted on.
+
+        concrete-ml is not uniform here: linear/GLM estimators fit their
+        ``sklearn_model`` on the **raw** transformed features, while tree estimators
+        quantise first and fit on those snapped values (verified in
+        ``concrete/ml/sklearn/base.py``). Which one applies is decided by measurement —
+        whichever representation reproduces ``predict_clear`` — and the choice is
+        returned so a report can state it instead of implying a uniform "float" model.
+
+        Returns:
+            ``(inputs, representation)`` where ``inputs`` is ready for the float model.
+        """
+        model = self._float_estimator()
+        transformed = self._transform(X)
+        if model is self.fhe_estimator or not hasattr(self.fhe_estimator, "quantize_input"):
+            return transformed, "raw features"
+        snapped_input = self.fhe_estimator.quantize_input(transformed)
+        clear = self.fhe_estimator.predict(transformed, fhe="disable")
+        if _prediction_distance(model.predict(transformed), clear) <= _prediction_distance(
+            model.predict(snapped_input), clear
+        ):
+            return transformed, "raw features"
+        return snapped_input, "quantised input features"
+
+    def float_representation(self, X) -> str:
+        """Which input representation the float reference uses for these rows.
+
+        Args:
+            X: A small, representative client-side sample.
+
+        Returns:
+            ``"raw features"``, ``"quantised input features"``, or (for estimators
+            whose plaintext path is the float module) ``"raw features"``.
+        """
+        return self._float_input(X)[1]
+
     def predict_clear(self, X):
-        """Plaintext prediction through the unquantised terminal estimator."""
+        """In-the-clear prediction: the **quantised** graph with FHE disabled.
+
+        This is Concrete's ``fhe="disable"`` mode — quantisation is already applied,
+        no circuit and no encryption are involved. For the unquantised float model
+        use :meth:`predict_float`; the two differ by everything the circuit's
+        quantisation and PBS noise do to the decision boundary, which is what the
+        Phase 5 fidelity report measures.
+        """
         return self.fhe_estimator.predict(self._transform(X), fhe="disable")
 
     def predict_proba_clear(self, X):
-        """Plaintext class probabilities (classifiers only)."""
+        """In-the-clear class probabilities: quantised graph, FHE disabled."""
         return self._predict_proba_with(self._transform(X), "disable")
+
+    def predict_float(self, X):
+        """Unquantised prediction from the underlying float estimator (plaintext).
+
+        Args:
+            X: Raw client-side features.
+
+        Returns:
+            The float model's predictions, evaluated on the representation it was
+            fitted on (see :meth:`float_representation`).
+
+        Raises:
+            AttributeError: If the terminal estimator exposes no float path
+                (:meth:`has_float_path` answers that without raising).
+        """
+        model = self._float_estimator()
+        inputs, _ = self._float_input(X)
+        if model is self.fhe_estimator:
+            return model.predict(inputs, fhe="disable")
+        return model.predict(inputs)
+
+    def predict_proba_float(self, X):
+        """Unquantised class probabilities (classifiers only)."""
+        model = self._float_estimator()
+        inputs, _ = self._float_input(X)
+        if model is self.fhe_estimator:
+            return model.predict_proba(inputs, fhe="disable")
+        return model.predict_proba(inputs)
 
     def _require_compiled(self, action: str):
         if not self.is_compiled:
@@ -291,17 +394,19 @@ class SplitFHEPipeline(Pipeline):
         return self.fhe_estimator.predict(self._transform(X), fhe="execute")
 
     def predict_proba(self, X):
-        """Plaintext class probabilities (sklearn semantics; see :meth:`predict`)."""
+        """In-the-clear class probabilities (quantised graph; see :meth:`predict`)."""
         return self._predict_proba_with(self._transform(X), "disable")
 
     def predict(self, X, fhe: PredictionMode | None = None):
-        """Predict, defaulting to plaintext.
+        """Predict, defaulting to the in-the-clear quantised graph.
 
         Args:
             X: Raw features, exactly as the client side expects them.
-            fhe: ``None``/"clear" (default) → plaintext on the unquantised model;
-                "simulate" → quantised circuit simulation (needs ``compile``);
-                "execute" → encrypted execution (needs ``compile`` + keygen).
+            fhe: ``None``/"clear" (default) → the quantised graph with FHE disabled
+                (Concrete's ``fhe="disable"``); "simulate" → quantised circuit
+                simulation (needs ``compile``); "execute" → encrypted execution
+                (needs ``compile`` + keygen). Use :meth:`predict_float` for the
+                unquantised reference model.
 
         Returns:
             np.ndarray of predictions.
@@ -529,6 +634,20 @@ class SplitFHEPipeline(Pipeline):
             f"fhe={self.fhe_estimator_name}:{type(self.fhe_estimator).__name__}"
             f"{', compiled' if self.is_compiled else ''})"
         )
+
+
+def _prediction_distance(left, right) -> float:
+    """How far two prediction arrays are apart, for labels or for values.
+
+    Labels (integer dtype on either side) count disagreements; continuous outputs
+    use the mean absolute difference. Used only to pick the representation a stored
+    sklearn model was fitted on, never reported as a metric.
+    """
+    left = np.asarray(left)
+    right = np.asarray(right)
+    if np.issubdtype(left.dtype, np.integer) or np.issubdtype(right.dtype, np.integer):
+        return float(np.mean(left != right))
+    return float(np.mean(np.abs(left.astype(float) - right.astype(float))))
 
 
 def _fingerprint(array: np.ndarray) -> str:

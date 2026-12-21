@@ -61,6 +61,22 @@ def test_package_import_does_not_load_fhe_backend():
     assert loaded == [], f"importing hesurrogate pulled the FHE/torch stack: {loaded}"
 
 
+def test_explain_package_import_pulls_no_optional_backend():
+    """Phase 5 diagnostics import SALib/matplotlib lazily and never import the FHE stack."""
+    code = (
+        "import sys, hesurrogate.explain;"
+        "bad=[m for m in sys.modules if m=='concrete' or m.startswith('concrete.')"
+        " or m=='torch' or m.startswith('torch.') or m=='SALib'"
+        " or m.startswith('SALib.') or m=='matplotlib' or m.startswith('matplotlib.')];"
+        "print(','.join(sorted(bad)))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    loaded = [m for m in out.stdout.strip().split(",") if m]
+    assert loaded == [], f"importing hesurrogate.explain pulled optional backends: {loaded}"
+
+
 def test_pinned_fhe_stack_versions():
     """The installed FHE stack matches the pins in requirements-core.txt."""
     from importlib.metadata import version
@@ -91,7 +107,7 @@ def test_fit_compile_and_simulate():
     model = LogisticRegression(n_bits=4, max_iter=200)
     model.fit(X, y)
 
-    y_clear = model.predict(X)  # plaintext / float domain
+    y_clear = model.predict(X)  # in the clear: the QUANTISED graph, FHE disabled
     model.compile(X)  # tiny model: milliseconds; simulation needs a compiled circuit
     y_sim = model.predict(X, fhe="simulate")  # compiled-circuit simulation
 
@@ -99,9 +115,10 @@ def test_fit_compile_and_simulate():
     assert set(np.unique(y_sim)) <= {0, 1}
     # A trivially separable problem must survive 4-bit quantisation.
     assert (y_sim == y).mean() >= 0.95, (y_sim == y).mean()
-    # Simulated predictions reproduce the quantised decision function, and the
-    # clear (unquantised) predictions agree on this easy problem.
-    assert (y_sim == y_clear).mean() >= 0.95
+    # `fhe="disable"` executes the same quantised graph without FHE, so it matches
+    # simulation bit-for-bit on circuits without PBS noise. The *unquantised* model is
+    # `model.sklearn_model`, which can disagree — Phase 5 measures that gap.
+    assert (y_sim == y_clear).mean() == 1.0
 
 
 def test_circuit_profiler_surface():
@@ -146,6 +163,7 @@ def test_simulate_matches_encrypted_execution():
 
     assert len(set(y_sim.tolist())) == 2, "test batch is single-class — it proves nothing"
     assert np.array_equal(y_sim, y_fhe), f"simulate={y_sim} execute={y_fhe}"
-    # Encrypted execution of a *quantised* circuit may differ from the float model;
-    # on this separable toy problem it must not.
+    # `y_clear` is the same quantised graph without FHE, so encrypted execution must
+    # reproduce it exactly; the *float* model (model.sklearn_model) is a different
+    # claim and is not asserted here.
     assert np.array_equal(y_clear, y_fhe), f"clear={y_clear} execute={y_fhe}"
