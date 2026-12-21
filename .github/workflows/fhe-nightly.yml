@@ -1,0 +1,62 @@
+name: FHE Tier 2 (nightly — real compilation & encrypted execution)
+
+# Tier 2 of the dual-tier scheme (implementation plan §2 Phase 0.3).
+#
+# This job is the only place allowed to:
+#   * call `model.compile(X_calibration)` (produces architecture-specific code),
+#   * generate keys (`FHEModelClient.keygen`),
+#   * run `fhe="execute"` on a handful of rows (N_TEST_FHE = 1..5),
+#   * assert bit-exactness between simulation and encrypted execution.
+#
+# Any test that needs those must carry the `fhe_compile` or `fhe_execute` marker.
+# Until Phase 3 lands its verification gate, the marked set is empty: the guard
+# below treats pytest's exit code 5 ("no tests collected") as a warning, not a
+# failure, so this workflow stays honest instead of silently green or red.
+
+on:
+  schedule:
+    # 03:17 UTC daily — off the hour to avoid runner congestion.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: fhe-nightly
+  cancel-in-progress: false
+
+jobs:
+  compile-and-execute:
+    # geml/concrete-python publishes x86_64 manylinux wheels only; do not move this
+    # to an arm64 runner — the arm64 path is the `zamaorg/concrete-ml` Docker image.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install the full stack
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -e . --no-deps
+
+      - name: Compile + execute (Tier 2)
+        run: |
+          set +e
+          pytest -m "fhe_compile or fhe_execute" -o addopts="" -p no:cacheprovider
+          rc=$?
+          if [ "$rc" -eq 5 ]; then
+            echo "::warning::No Tier-2 tests are marked yet — landing in Phase 3 (FHECompilerStage)."
+            exit 0
+          fi
+          exit "$rc"
+        env:
+          # PBS execution is CPU-bound; keep the runner's thread pool deliberate
+          # rather than letting BLAS/OpenMP oversubscribe the vCPUs.
+          OMP_NUM_THREADS: "4"
+          N_TEST_FHE: "3"

@@ -1,0 +1,73 @@
+name: CI (Tier 1 — fast, simulation only)
+
+# Tier 1 of the dual-tier testing scheme in the implementation plan (§2 Phase 0.3).
+#
+# Everything here runs against Concrete ML's *simulation* mode. No `model.compile()`
+# call, no key generation, no encrypted execution: those costs belong to
+# `fhe-nightly.yml`. A PR must therefore stay green in minutes, and a red build here
+# always means a real logic/API break rather than FHE slowness.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # concrete-ml 1.9.0 supports >=3.8.1,<3.13. 3.11 is the reference
+        # interpreter (it gets concrete-ml's numpy==1.26.4 / pandas==2.0.3 pins).
+        python-version: ["3.11"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install the pinned FHE stack
+        run: |
+          python -m pip install --upgrade pip
+          # requirements-core.txt carries the exact concrete-ml / concrete-python
+          # pins; Tier 1 does not need the extras/API tiers.
+          python -m pip install -r requirements-core.txt
+          python -m pip install pytest pytest-timeout pytest-xdist ruff
+
+      - name: Install the package
+        run: python -m pip install -e . --no-deps
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Test (Tier 1 — simulate only)
+        # The marker expression is the enforcement mechanism for "no compilation in
+        # fast CI": anything needing `compile()` or `fhe="execute"` must be marked,
+        # and marked tests never run here.
+        run: pytest -m "not fhe_compile and not fhe_execute" -n auto
+
+      - name: Verify the FHE boundary contract
+        # Cheap guard: importing the package must not drag in concrete/torch. Breaks
+        # instantly if someone adds a module-scope FHE import to a package __init__.
+        run: |
+          python - <<'PY'
+          import subprocess, sys
+          code = ("import sys, hesurrogate;"
+                  "bad=[m for m in sys.modules if m=='concrete' or m.startswith('concrete.')"
+                  " or m.startswith('torch')];"
+                  "print(','.join(bad)); sys.exit(1 if bad else 0)")
+          sys.exit(subprocess.run([sys.executable, "-c", code]).returncode)
+          PY
