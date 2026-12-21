@@ -91,6 +91,14 @@ EXCLUDED_ESTIMATORS: dict[str, str] = {
         "cryptographic parameters, so it cannot be deployed. Re-evaluate after an "
         "upstream concrete-python upgrade before admitting it."
     ),
+    "HybridFHEModel": (
+        "a hybrid model splits one network into several FHE segments and executes each one "
+        "through a remote server (concrete-ml 1.9: compile_model + per-module clients + a "
+        "server address; no terminal compile()/fhe_circuit). The client/server contract "
+        "allows exactly one server-side step, so hybrid execution is a Phase 6 runtime "
+        "concern, not a terminal estimator. Use a single-module adapter "
+        "(hesurrogate.adapters.neural) for each FHE segment."
+    ),
 }
 
 

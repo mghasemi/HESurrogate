@@ -289,21 +289,26 @@ class HEModelBundle:
         what makes the re-compilation hook faithful — measured on a fitted depth-3 tree and
         a logistic regression: plaintext predictions identical, and the recompiled circuit
         reproduces the original's simulated predictions exactly.
+
+        Adapters declare extra state that cannot be persisted (e.g. an ONNX Runtime
+        session); it is dropped and named in ``dropped_state`` so a reader sees what was
+        lost — the adapter rebuilds those objects lazily.
         """
         import cloudpickle
 
         estimator = self.pipeline.fhe_estimator
+        excluded = set(_LIVE_CIRCUIT_KEYS) | set(getattr(estimator, "_bundle_state_excludes", ()))
         state = {
-            key: value
-            for key, value in estimator.__dict__.items()
-            if key not in _LIVE_CIRCUIT_KEYS
+            key: value for key, value in estimator.__dict__.items() if key not in excluded
         }
+        dropped = sorted(key for key in estimator.__dict__ if key in excluded)
         cls = type(estimator)
         return {
             "class_path": f"{cls.__module__}.{cls.__qualname__}",
             "step_name": self.pipeline.fhe_estimator_name,
             "serializer": "cloudpickle",
             "state": cloudpickle.dumps(state),
+            "dropped_state": dropped,
         }
 
     def _manifest(self, artifacts: list[dict[str, Any]]) -> dict[str, Any]:

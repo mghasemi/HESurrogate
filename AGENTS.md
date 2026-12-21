@@ -130,12 +130,14 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
   `dev` targets, `binutils` included, verified by running the suites inside the image).
   `linux/arm64` remains upstream-blocked (no aarch64 wheel; Zama image amd64-only) — tracked as the
   entry condition on Vikunja P0.2.
-- **Phase 1 — 1.1 and 1.2 landed.** `hesurrogate/adapters/catalog.py` (allow-list of 21 compile-able
-  estimators, structural FHE contract, evidence-backed exclusions) and
+- **Phase 1 — complete (1.1, 1.2, 1.3).** `hesurrogate/adapters/catalog.py` (allow-list of 21
+  compile-able estimators, structural FHE contract, evidence-backed exclusions),
   `hesurrogate/core/split.py` (`SplitFHEPipeline`: boundary validation, `fit`, `predict_clear`,
-  `predict_simulate`, `predict_fhe`, `compile`, `fhe_summary`). 22 tests in `tests/core/`, one of them
-  Tier 2 (encrypted execution reproduces simulation bit-exactly through the pipeline).
-  **Pending: 1.3** (PyTorch/Brevitas QAT + ONNX adapters).
+  `predict_simulate`, `predict_fhe`, `compile`, `fhe_summary`), and
+  `hesurrogate/adapters/neural.py` (`TorchPTQAdapter`, `BrevitasQATClassifier`/`Regressor`,
+  `ONNXFHEAdapter` — the estimators whose `compile()` accepts `rounding_threshold_bits`).
+  Hybrid models are *excluded* with a reason: they are a Phase 6 runtime construct, not a
+  terminal step. `docs/phase1-3-design.md`.
 - **Phase 2 — complete (P2.1–P2.5).** `core/search_space.py` (FHE domains, structural forbidden
   rules, flat→`compile()` translation), `core/evaluation.py` (`FHEScoringPipeline`: fit-fold
   calibration, simulate scoring, failure telemetry), `core/objective.py` (`circuit_profile` over

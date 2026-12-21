@@ -78,7 +78,9 @@ Phase 1.3 adapters, not to the sklearn catalogue.
 Consequences, all now enforced in code:
 
 - `FHEParameterSpace.rounding_bits` defaults to `(None,)`; widening it is an explicit act for
-  adapter-backed pipelines.
+  adapter-backed pipelines — `FHEParameterSpace.for_adapters()` does exactly that
+  (`(None, 4, 6)`), and Phase 1.3's `TorchPTQAdapter`/`BrevitasQAT*`/`ONNXFHEAdapter` are the
+  terminals that accept the knob (`docs/phase1-3-design.md`).
 - `SplitFHEPipeline.supports_rounding_threshold_bits()` introspects the terminal estimator, and
   `compile(rounding_threshold_bits=…)` raises a `ValueError` naming where the knob *does* live instead
   of letting a `TypeError` escape from inside Concrete.

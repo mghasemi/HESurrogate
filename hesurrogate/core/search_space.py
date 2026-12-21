@@ -103,6 +103,25 @@ class FHEParameterSpace:
     estimators_key: str = "n_estimators"
     extra: dict[str, Any] = field(default_factory=dict)
 
+    @classmethod
+    def for_adapters(cls, **overrides: Any) -> FHEParameterSpace:
+        """Space for adapter-backed terminals (torch / Brevitas-QAT / ONNX).
+
+        Those are the only estimators whose ``compile()`` accepts
+        ``rounding_threshold_bits``, so sampling non-``None`` rounding widths here is a
+        real knob rather than a guaranteed rejection. Measured on concrete-ml 1.9: the
+        ``concrete.ml.sklearn`` ``compile()`` has no such parameter, the
+        ``concrete.ml.torch.compile_*`` helpers do (``SplitFHEPipeline.
+        supports_rounding_threshold_bits()`` answers this per estimator).
+
+        Verified admissible values on this stack: ``{"n_bits": 4, "method":
+        "approximate"}`` on a Brevitas QAT MLP compiles in 0.16 s with the same 7-bit
+        circuit as without rounding.
+        """
+        settings: dict[str, Any] = {"rounding_bits": (None, 4, 6)}
+        settings.update(overrides)
+        return cls(**settings)
+
 
 DEFAULT_SPACE = FHEParameterSpace()
 
