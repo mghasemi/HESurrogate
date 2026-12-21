@@ -64,15 +64,14 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | :--- | :--- |
 | P0.1, P0.2 (amd64), P0.3 | done |
 | P0.4 (linux/arm64) | **open — blocked upstream** (no aarch64 wheel; Zama image amd64-only) |
-| P1.1, P1.2 | done |
-| P1.3 | open (Brevitas QAT / ONNX adapters) — also the gate on `rounding_threshold_bits` |
+| P1.1, P1.2, P1.3, P1 | done (catalogue, split pipeline, torch/Brevitas/ONNX adapters) |
 | P2.1–P2.5, P2 | done (search space, simulation scoring, penalties, profiler/objective, search + AML/audit) |
 | P3.1–P3.3, P3 | done (calibration coverage, compilation + artifacts, three-way verification gate) |
 | P4.1–P4.4, P4 | done (.hebundle layout, manifest provenance, fail-closed verify/load, architecture gate) |
 | P5–P8 | not started |
 
-Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 110 tests, ~26 s;
-the full suite (113, including two Tier-2 `fhe_execute` tests) passes on this host.
+Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 125 tests, ~31 s;
+the full suite (126, including three Tier-2 `fhe_execute` tests) passes on this host.
 
 ## Conventions
 
