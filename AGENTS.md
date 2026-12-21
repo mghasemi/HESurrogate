@@ -61,8 +61,13 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
   the `concrete-python` wheel is compiled against that numpy/BLAS surface.
 - `concrete-python` ships **x86_64 `manylinux_2_28` wheels only on Linux** (macOS additionally gets
   arm64 wheels; Linux arm64 does not). Compiled `server.zip` artifacts
-  are therefore `linux/amd64` on this host; arm64 needs the `zamaorg/concrete-ml` Docker image.
+  are therefore `linux/amd64` on this host; arm64 is **blocked upstream** — the
+  `zamafhe/concrete-ml` image is amd64-only on all 35 tags, so there is no arm64 base either.
   Manifests must record `os`/`arch`, and promotion across architectures must be blocked, not warned.
+- **A system linker (`binutils`/`ld`) is required to compile.** `model.compile()` shells out to
+  `ld --shared` to build the circuit's shared library; without it you get
+  `RuntimeError: Can't emit artifacts: ... sh: 1: ld: not found`. The dev host has it; the Docker
+  images install it explicitly.
 
 ## Testing discipline
 
@@ -85,6 +90,14 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 - `import hesurrogate` must **not** import `concrete`, `concrete.ml` or `torch`. The FHE backend is
   imported lazily inside functions. A CI step enforces this (see `.github/workflows/ci.yml`); keep it
   passing so manifests/registry tooling works on machines without a compiled-concrete wheel.
+- **`predict()` is plaintext by default.** Simulated and encrypted predictions are different claims
+  and must be requested explicitly (`predict_simulate`, `predict_fhe`, or `fhe=`), never inferred.
+  Anything reporting an accuracy number must say which of the three modes produced it.
+- **Catalogue claims need measurement.** Every `fhe_notes` string in
+  `hesurrogate/adapters/catalog.py` describes structure observed on the traced op-graph; no timing or
+  PBS-count claims (PBS nodes do not appear in the traced graph at all — they are inserted during
+  lowering). When excluding an estimator, record the failing call and pin it with a test
+  (`KNeighborsClassifier` is the worked example).
 - A missing optional package must raise an error naming the extra that provides it, never a bare
   `ImportError` from deep inside a lazily-imported path.
 - Public functions carry docstrings that state **which side of the FHE boundary** they execute on
@@ -100,13 +113,18 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Current status
 
-- **Phase 0 — near complete.** Landed: git repository, pinned CPython 3.11.15 environment
-  (`concrete-ml==1.9.0` / `concrete-python==2.10.0`, lean CPU-only torch, 2.2 GB venv), tiered
-  `requirements*.txt` + `requirements.lock.txt`, dual-tier CI skeleton, package skeleton, and a
-  five-test Tier-1/Tier-2 suite that fits, compiles, simulates **and** executes encrypted (bit-exact
-  on the toy problem). Remaining Phase 0 item: multi-arch Dockerfiles (`P0.2`).
-- Phases 1–8: not started. Phase 1 (`SplitFHEPipeline` + Concrete ML estimator catalogue) is the
-  critical path; everything else depends on the boundary being real code.
-- Design facts worth re-reading before Phase 2: `fhe="simulate"` needs a compiled circuit, the
-  profiler primitive is `circuit.graph.maximum_integer_bit_width()`, and `concrete.__version__` does
-  not exist (see the verified-facts table in `README.md`).
+- **Phase 0 — complete for `linux/amd64`.** Landed: git repository, pinned CPython 3.11.15
+  environment (`concrete-ml==1.9.0` / `concrete-python==2.10.0`, lean CPU-only torch, 2.2 GB venv),
+  tiered `requirements*.txt` + `requirements.lock.txt`, dual-tier CI, Docker images (`runtime` +
+  `dev` targets, `binutils` included, verified by running the suites inside the image).
+  `linux/arm64` remains upstream-blocked (no aarch64 wheel; Zama image amd64-only) — tracked as the
+  entry condition on Vikunja P0.2.
+- **Phase 1 — 1.1 and 1.2 landed.** `hesurrogate/adapters/catalog.py` (allow-list of 21 compile-able
+  estimators, structural FHE contract, evidence-backed exclusions) and
+  `hesurrogate/core/split.py` (`SplitFHEPipeline`: boundary validation, `fit`, `predict_clear`,
+  `predict_simulate`, `predict_fhe`, `compile`, `fhe_summary`). 22 tests in `tests/core/`, one of them
+  Tier 2 (encrypted execution reproduces simulation bit-exactly through the pipeline).
+  **Pending: 1.3** (PyTorch/Brevitas QAT + ONNX adapters).
+- Phases 2–8: not started. Phase 2 (`SurrogateRandomCV` with FHE hyperparameters) is next; it needs
+  `SplitFHEPipeline.check_fhe_compatibility()` (already returns problems instead of raising) and the
+  catalogue's `bit_width_params` (already recorded per estimator).

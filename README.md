@@ -73,6 +73,48 @@ Measured on `concrete-ml 1.9.0` / `concrete-python 2.10.0`, not assumed:
 | circuit profiler reads a `max_bit_width` property | it is a **method**: `circuit.graph.maximum_integer_bit_width()` |
 | `concrete.__version__` | does not exist — use `importlib.metadata.version("concrete-python")` |
 | Virtual Library as a separate execution backend | `use_virtual_lib` is gone from the 1.x `Configuration`; simulation *is* the compiled-circuit interpreter. `Configuration` still exposes `p_error`, `global_p_error`, `detect_overflow_in_simulation`, `security_level`, `use_gpu` — the parameters Phase 2.1 will search over. |
+| "`compile()` is pure Python" | it shells out to the system linker: without `binutils` it dies with `RuntimeError: Can't emit artifacts: ... sh: 1: ld: not found`. Any machine or image that **compiles** needs `ld`. |
+| "`n_bits` is the bit-width knob" | only for linear/tree models. Quantised neural networks **reject** `n_bits` (`ValueError`) and take `module__n_w_bits` / `module__n_a_bits` / `module__n_accum_bits`; the catalogue records which names each estimator uses (`bit_width_params`). |
+| "`KNeighborsClassifier` is FHE-compatible" | it compiles to nothing on this stack: `RuntimeError: NoParametersFound` at `n_bits` 4/6, "function cannot be compiled" at 8. Excluded from the catalogue with that evidence, and a test pins the exclusion. |
+
+## Phase 1: the FHE boundary in code
+
+Every pipeline is partitioned at the FHE boundary — plaintext transformers on the client, one
+compilable estimator on the server:
+
+```python
+from sklearn.preprocessing import StandardScaler
+from hesurrogate.adapters.catalog import get_fhe_estimator
+from hesurrogate.core.split import SplitFHEPipeline
+
+pipe = SplitFHEPipeline([
+    ("scaler", StandardScaler()),                                  # client, plaintext
+    ("estimator", get_fhe_estimator("LogisticRegression", n_bits=4)),  # server, FHE
+])
+
+pipe.fit(X_train, y_train)
+pipe.predict_clear(X_test)        # unquantised plaintext baseline
+circuit = pipe.compile(X_calibration)   # lower the quantised op-graph; also needs binutils
+pipe.predict_simulate(X_test)     # quantised + PBS noise, no encryption
+pipe.predict(X_test, fhe="execute")     # real ciphertexts (after circuit.keygen())
+pipe.fhe_summary()                # JSON-safe telemetry: bits, p_error, calibration fingerprint
+```
+
+Design choices that are deliberate, not incidental:
+
+- **`predict()` is plaintext by default** (sklearn semantics). Simulated and encrypted numbers must
+  be requested explicitly, because they are different claims.
+- **`predict_simulate`/`predict_fhe` refuse to run before `compile()`**, with an error that names the
+  fix — simulation replays the compiled circuit.
+- **The boundary is validated before fitting**: a plain scikit-learn estimator as the terminal step,
+  a predictor in the middle, a `passthrough` step, or a Concrete ML estimator in a non-terminal
+  position each raise `FHEBoundaryError` with the reason. `check_fhe_compatibility()` returns the same
+  findings as a list so Phase 2 can penalise a candidate instead of crashing.
+- **`compile()` records provenance**: SHA-256 of the transformed calibration inputset, its row count
+  and the real `compile()` kwargs — the raw material for Phase 4's manifest.
+- **It warns when the calibration inputset is degenerate** (fewer than 20 rows, or a feature that is
+  constant across it), because those are the two classic causes of silent integer overflow at
+  inference time.
 
 ### Running code (important on this machine)
 
@@ -114,8 +156,9 @@ across architectures (implementation plan §2 Phase 4).
 
 ```
 hesurrogate/
-├── core/        surrogate search, EOA/AML, SplitFHEPipeline          (Phases 1–2)
-├── adapters/    Concrete ML catalogue, PyTorch/Brevitas QAT, ONNX    (Phase 1)
+├── core/        split.py → SplitFHEPipeline (FHE boundary); search lands in Phase 2
+├── adapters/    catalog.py → estimator allow-list + FHE-compilability contract;
+│                PyTorch/Brevitas QAT and ONNX adapters come in Phase 1.3
 ├── compiler/    inputset calibration, compilation, circuit profiler  (Phases 2–3)
 ├── bundle/      HEModelBundle, ExperimentManifest, HEModelRegistry   (Phase 4)
 ├── explain/     simulation-backed explainability, ALE, SALib         (Phase 5)
@@ -123,7 +166,8 @@ hesurrogate/
 api/             control plane (FastAPI host app, not packaged)
 webui/           control-plane UI (Phase 6)
 hesurrogate_mcp/ MCP server exposing search/diagnostics/compile status
-tests/           Tier-1 (simulate) test suite
+tests/           Tier-1 (simulate) + Tier-2 (encrypted execution) suites
+docker/          Dockerfile (runtime + dev targets), compose, architecture notes
 ```
 
 ## Testing: two tiers
