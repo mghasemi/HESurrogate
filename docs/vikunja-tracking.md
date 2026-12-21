@@ -1,0 +1,67 @@
+# Vikunja tracking
+
+The implementation plan (`../hesurrogate_implementation_plan.md`, git-ignored) is tracked in Vikunja
+as one parent task per phase and one subtask per numbered plan item.
+
+| Field | Value |
+| :--- | :--- |
+| Server | `http://192.168.1.70:3456` |
+| Project | **HESurrogate — FHE-compatible SKSurrogate** |
+| Project id | **42** |
+| Tasks | 39 (9 phase parents + 30 subtasks) |
+
+## Task ids
+
+Ids are **global**: `tasks_get`/`tasks_update` take the id below, never the per-project `#index`.
+Cross-check `project_id == 42` before any write — ids collide across projects.
+
+| Plan item | Global task id |
+| :--- | ---: |
+| `P0` | 1014 |
+| `P0.1` | 1015 |
+| `P0.2` | 1016 |
+| `P0.3` | 1017 |
+| `P1` | 1018 |
+| `P1.1` | 1019 |
+| `P1.2` | 1020 |
+| `P1.3` | 1021 |
+| `P2` | 1022 |
+| `P2.1` | 1023 |
+| `P2.2` | 1024 |
+| `P2.3` | 1025 |
+| `P2.4` | 1026 |
+| `P2.5` | 1027 |
+| `P3` | 1028 |
+| `P3.1` | 1029 |
+| `P3.2` | 1030 |
+| `P3.3` | 1031 |
+| `P4` | 1032 |
+| `P4.1` | 1033 |
+| `P4.2` | 1034 |
+| `P4.3` | 1035 |
+| `P4.4` | 1036 |
+| `P5` | 1037 |
+| `P5.1` | 1038 |
+| `P5.2` | 1039 |
+| `P5.3` | 1040 |
+| `P6` | 1041 |
+| `P6.1` | 1042 |
+| `P6.2` | 1043 |
+| `P6.3` | 1044 |
+| `P6.4` | 1045 |
+| `P7` | 1046 |
+| `P7.1` | 1047 |
+| `P7.2` | 1048 |
+| `P8` | 1049 |
+| `P8.1` | 1050 |
+| `P8.2` | 1051 |
+| `P8.3` | 1052 |
+
+## Conventions
+
+- A phase parent closes only when **all** of its subtasks are done, in one update that carries the
+  evidence (commits, verification numbers, closed subtask ids).
+- Remaining/gated work keeps its task open with the named entry condition; never create tasks for
+  scope invented while reviewing, and never delete a dead branch — close it with the reason.
+- Descriptions are pointers plus acceptance criteria, not copies of the plan body: the repo file
+  stays canonical.
