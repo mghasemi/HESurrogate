@@ -20,6 +20,13 @@ from hesurrogate.bundle.he_bundle import (
 )
 from hesurrogate.bundle.mlflow_adapter import export_mlflow_he, mlflow_artifact_payload
 from hesurrogate.bundle.registry import ArchitectureMismatchError, HEModelRegistry
+from hesurrogate.bundle.rust_export import (
+    CONCRETE_RUST_CRATE_VERSION,
+    RustExportError,
+    export_rust_crate,
+    mlir_export_summary,
+    verify_rust_export,
+)
 
 __all__ = [
     "HEModelBundle",
@@ -36,4 +43,9 @@ __all__ = [
     "export_mlflow_he",
     "mlflow_artifact_payload",
     "BUNDLE_FORMAT_VERSION",
+    "RustExportError",
+    "CONCRETE_RUST_CRATE_VERSION",
+    "mlir_export_summary",
+    "export_rust_crate",
+    "verify_rust_export",
 ]

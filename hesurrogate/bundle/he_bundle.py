@@ -130,7 +130,7 @@ def fhe_provenance(pipeline: SplitFHEPipeline, stage: StageResult | None = None)
         "bit_width_params": summary.get("bit_width_params"),
         "n_bits": summary.get("n_bits"),
         "compile_params": summary.get("compile_params", {}),
-        "ciphertext_format": "concrete",
+        "ciphertext_format": summary.get("ciphertext_format", "concrete"),
         "max_integer_bit_width": profile.get("max_integer_bit_width"),
         "programmable_bootstrap_count": profile.get("programmable_bootstrap_count"),
         "key_switch_count": profile.get("key_switch_count"),
@@ -235,15 +235,26 @@ class HEModelBundle:
         return fhe_provenance(self.pipeline, self.stage)
 
     # --------------------------------------------------------------------- save
-    def save(self, path: str | Path, *, overwrite: bool = False) -> Path:
+    def save(
+        self, path: str | Path, *, overwrite: bool = False, rust_export: bool = False
+    ) -> Path:
         """Write the bundle directory atomically and return its path.
 
         The directory is assembled under ``<path>.tmp-<uuid>`` and moved into place with
         ``os.replace``, so a crash mid-write never leaves a half-bundle that looks loadable.
 
+        Args:
+            path: Destination directory (``<name>.hebundle``).
+            overwrite: Replace an existing destination. The write itself is atomic; the
+                decision to replace is the caller's.
+            rust_export: Also generate a Rust crate scaffold under ``rust/`` (plan §7.1),
+                with per-file SHA-256s recorded in the manifest. ``server.zip`` is already
+                an MLIR export — see :mod:`hesurrogate.bundle.rust_export`.
+
         Raises:
-            HEBundleState: when the pipeline is not fitted/compiled, or the path exists
-                (and ``overwrite`` is false).
+            HEBundleState: when the pipeline is not fitted/compiled, is compiled for the
+                TFHE-rs radix format (no supported execution path on this stack), or the
+                path exists (and ``overwrite`` is false).
         """
         destination = Path(path)
         if not self.pipeline.is_compiled:
@@ -251,6 +262,15 @@ class HEModelBundle:
                 "HEModelBundle.save needs a compiled circuit: run the Phase 3 stage "
                 "(FHECompilerStage.run) first. A bundle without server.zip is not a "
                 "deployable artifact, only a fitted model."
+            )
+        ciphertext_format = self.pipeline.fhe_summary().get("ciphertext_format", "concrete")
+        if ciphertext_format != "concrete":
+            raise HEBundleState(
+                "refusing to bundle a circuit compiled for "
+                f"ciphertext_format={ciphertext_format!r}: on concrete-python 2.10 a "
+                "radix-format circuit cannot be simulated, scored or executed "
+                "(import_value panics in concrete-cpu; see hesurrogate.adapters.tfhers). "
+                "Recompile with ciphertext_format='concrete'."
             )
         if destination.exists() and not overwrite:
             raise HEBundleState(
@@ -285,7 +305,18 @@ class HEModelBundle:
                 }
                 for name, role in ARTIFACT_ROLES.items()
             ]
-            manifest = self._manifest(artifacts)
+            rust_record = None
+            if rust_export:
+                from hesurrogate.bundle.rust_export import export_rust_crate
+
+                # Written against the *staged* server.zip, then moved with the directory, so
+                # the recorded SHA-256 is of the bytes that ship.
+                rust_record = export_rust_crate(
+                    staging / "server.zip",
+                    staging / "rust",
+                    crate_name=str(self.task_name or self.estimator_name).replace(".", "_"),
+                )
+            manifest = self._manifest(artifacts, rust_export=rust_record)
             sidecar = staging / _manifest_filename(destination.name)
             sidecar.write_text(
                 json.dumps(manifest, indent=2, sort_keys=True, default=str) + "\n",
@@ -331,13 +362,24 @@ class HEModelBundle:
             "dropped_state": dropped,
         }
 
-    def _manifest(self, artifacts: list[dict[str, Any]]) -> dict[str, Any]:
+    def _manifest(
+        self, artifacts: list[dict[str, Any]], rust_export: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         gaps = list(self.known_gaps)
         target = target_hardware()
         gaps.append(
             f"server.zip is compiled for {target['os']}/{target['arch']} "
             f"({target['device']}); it is not portable to another architecture."
         )
+        fhe = self.provenance()
+        if rust_export is not None:
+            fhe["rust_export"] = rust_export
+            gaps.append(
+                "the Rust crate under rust/ is a scaffold: concrete-macro re-compiles "
+                "server.zip at build time, and this generator host had no Rust toolchain "
+                "and no crates.io access, so the crate is unbuilt and macro identifier "
+                "names are unverified (beta API)."
+            )
         if self.stage is not None and self.stage.verification is None:
             gaps.append(
                 "the post-compilation verification gate did not run for this bundle: "
@@ -367,7 +409,7 @@ class HEModelBundle:
                 # not only in the registry index.
                 "model_version": self.model_version,
                 "metrics": self.metrics,
-                "fhe": self.provenance(),
+                "fhe": fhe,
                 "bundle_format_version": BUNDLE_FORMAT_VERSION,
             },
             evaluation_protocol=(
@@ -477,11 +519,13 @@ def manifest_path(directory: str | Path) -> Path:
     return exact
 
 
-def save_he_bundle(bundle: HEModelBundle, path: str | Path, *, overwrite: bool = False) -> Path:
+def save_he_bundle(
+    bundle: HEModelBundle, path: str | Path, *, overwrite: bool = False, rust_export: bool = False
+) -> Path:
     """Write ``bundle`` to ``path`` (see :meth:`HEModelBundle.save`)."""
     if not isinstance(bundle, HEModelBundle):
         raise TypeError("bundle must be an HEModelBundle")
-    return bundle.save(path, overwrite=overwrite)
+    return bundle.save(path, overwrite=overwrite, rust_export=rust_export)
 
 
 def verify_he_bundle(
@@ -497,7 +541,8 @@ def verify_he_bundle(
             checksum-verified and the manifest digest still has to match.
 
     Returns:
-        A dict verdict, including the artifacts that were absent.
+        A dict verdict, including the artifacts that were absent and — when the bundle
+        carries one — the verified file list of its Rust crate.
 
     Raises:
         HEBundleIntegrityError: On a missing (non-allowed) artifact, a checksum
@@ -542,10 +587,20 @@ def verify_he_bundle(
             raise HEBundleIntegrityError(
                 f"manifest digest mismatch: recorded {recorded_digest}, recomputed {recomputed}"
             )
+    rust_export = ((payload.get("configuration") or {}).get("fhe") or {}).get("rust_export")
+    rust_checks: list[dict[str, Any]] = []
+    if rust_export:
+        from hesurrogate.bundle.rust_export import RustExportError, verify_rust_export
+
+        try:
+            rust_checks = verify_rust_export(directory / "rust", record=rust_export)["files"]
+        except RustExportError as exc:
+            raise HEBundleIntegrityError(f"rust export check failed: {exc}") from exc
     return {
         "verified": True,
         "path": str(directory),
         "artifacts": checks,
+        "rust_export": rust_checks,
         "missing_allowed": missing,
         "manifest_digest": recorded_digest,
         "target": (payload.get("configuration") or {}).get("fhe", {}).get("target"),
