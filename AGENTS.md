@@ -178,12 +178,22 @@ the Docs.
   atomic write, per-artifact SHA-256, `verify_he_bundle`, `recompile`), `bundle/registry.py`
   (`HEModelRegistry` with architecture-**blocked** promotion and the recompilation hook),
   `bundle/mlflow_adapter.py` (optional extra). `docs/phase4-design.md`.
-- **Phases 5–8: not started.** Two facts worth carrying forward:
+- **Phase 5 — complete (P5.1–P5.3).** `hesurrogate/explain/`: `predictor.py` (the single
+  funnel and its four modes), `importance.py`, `ale.py`, `sensitivity.py` (Sobol/Morris via
+  SALib, δ locally), `conformal.py`, `nested.py`, `fidelity.py` (float-vs-simulated agreement,
+  ECE drift, circuit counters), `report.py` (Markdown/JSON/LaTeX/PDF/ZIP with the FHE
+  configuration section and `diagnostic_failures` vs `diagnostics_not_applicable`).
+  Fixed in the same phase: `predict_clear` was documented as "unquantised" but executes
+  concrete-ml's **quantised** graph with FHE disabled — `predict_float` /
+  `predict_proba_float` / `float_representation` now expose the genuine float reference.
+  Design + measured numbers: `docs/phase5-design.md`, snapshot
+  `benchmarks/p5_explainability.json`.
+- **Phases 6–8: not started.** Three facts worth carrying forward:
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
     count came from.
   * A compiled `concrete.fhe.Circuit` cannot be pickled (ctypes), and concrete-ml's tree models
     keep a local lambda (`_tree_inference`), so plain `pickle` fails on them. `cloudpickle` is a
     declared dependency for exactly this reason (`bundle/he_bundle.py`).
-- **Pending in Phase 1: 1.3** (PyTorch/Brevitas QAT + ONNX adapters), which is also what makes
-  `rounding_threshold_bits` reachable at all.
+  * SALib 1.5.1's δ estimator calls `np.trapezoid`, which the pinned numpy 1.26.4 lacks; the
+    local estimator in `explain/sensitivity.py` replaces it and a test pins the failure.

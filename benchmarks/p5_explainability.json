@@ -1,0 +1,161 @@
+{
+  "classifier": {
+    "ale": {
+      "x0": 0.3333,
+      "x1": 0.5,
+      "x2": 0.0,
+      "x3": 0.3333
+    },
+    "conformal": {
+      "alpha": 0.1,
+      "empirical_coverage": 0.9333333333333333,
+      "mean_size": 1.0,
+      "q_level": 0.908333
+    },
+    "importance": [
+      {
+        "feature": "x1",
+        "mean": 0.2383
+      },
+      {
+        "feature": "x3",
+        "mean": 0.1483
+      },
+      {
+        "feature": "x0",
+        "mean": 0.1233
+      },
+      {
+        "feature": "x2",
+        "mean": 0.0
+      }
+    ],
+    "linear": {
+      "accuracy_reference": 0.9833333333333333,
+      "accuracy_simulated": 0.9833333333333333,
+      "agreement_float_vs_simulate": 1.0,
+      "circuit_complexity": 1022.0,
+      "compile_s": 0.0554,
+      "ece_reference": 0.04535492376123984,
+      "ece_simulated": 0.049930118383704786,
+      "key_sizes_bytes": {
+        "size_of_bootstrap_keys": 0,
+        "size_of_keyswitch_keys": 0,
+        "size_of_secret_keys": 8176
+      },
+      "max_integer_bit_width": 12,
+      "mean_abs_probability_delta": 0.014706591158014596,
+      "n_disagreements": 0,
+      "programmable_bootstrap_count": 0,
+      "reference": "float (unquantised, raw features)"
+    },
+    "linear_2bit": {
+      "accuracy_reference": 0.9833333333333333,
+      "accuracy_simulated": 0.9333333333333333,
+      "agreement_float_vs_simulate": 0.9333333333333333,
+      "compile_s": 0.0614,
+      "mean_abs_probability_delta": 0.06479744732425977,
+      "n_disagreements": 8,
+      "reference": "float (unquantised, raw features)"
+    },
+    "local_top_feature": "x1",
+    "nested_cv": {
+      "mean_score": 0.9833,
+      "n_compilations": 10,
+      "std_score": 0.0
+    },
+    "pdp": {
+      "feature": "x0",
+      "grid": 25
+    },
+    "report": {
+      "artifacts": [
+        "ale.png",
+        "permutation_importance.png",
+        "report.json",
+        "report.md",
+        "report.pdf",
+        "report.tex",
+        "report.zip"
+      ],
+      "counts": {
+        "by_design": 1,
+        "diagnostic_failures": 0,
+        "diagnostics_not_applicable": 1,
+        "failed": 0,
+        "ok": 7
+      },
+      "markdown_chars": 7605,
+      "pdf_bytes": 75334
+    },
+    "sensitivity": {
+      "delta": {
+        "n_evaluations": 128,
+        "top": "x1"
+      },
+      "morris": {
+        "n_evaluations": 640,
+        "top": "x1"
+      },
+      "sobol": {
+        "n_evaluations": 768,
+        "top": "x1"
+      }
+    },
+    "timings_s": {
+      "ale_4_features": 3.0127,
+      "build_report": 32.8945,
+      "conformal_sets": 0.3693,
+      "local_5_rows": 4.2071,
+      "nested_cv_2x2x2": 1.3946,
+      "partial_dependence": 11.0924,
+      "permutation_importance": 6.4553,
+      "save_with_pdf": 0.8697,
+      "sensitivity_delta": 0.6194,
+      "sensitivity_morris": 1.6492,
+      "sensitivity_sobol": 2.3058
+    },
+    "tree": {
+      "accuracy_reference": 0.9333333333333333,
+      "accuracy_simulated": 0.9333333333333333,
+      "agreement_float_vs_simulate": 1.0,
+      "circuit_complexity": 709352237.0,
+      "compile_s": 0.1683,
+      "ece_reference": 1.2860083368574729e-16,
+      "ece_simulated": 0.06666666666666665,
+      "key_sizes_bytes": {
+        "size_of_bootstrap_keys": 248365056,
+        "size_of_keyswitch_keys": 62545920,
+        "size_of_secret_keys": 40256
+      },
+      "max_integer_bit_width": 3,
+      "mean_abs_probability_delta": 0.06666666666666667,
+      "n_disagreements": 0,
+      "programmable_bootstrap_count": 13,
+      "reference": "float (unquantised, quantised input features)"
+    }
+  },
+  "host": {
+    "features": 4,
+    "numpy": "1.26.4",
+    "python": "3.11.15",
+    "rows": 120,
+    "seed": 0
+  },
+  "regressor": {
+    "compile_s": 0.0469,
+    "conformal": {
+      "empirical_coverage": 0.9166666666666666,
+      "q_level": 0.908333,
+      "quantile": 0.6136,
+      "timing_s": 0.1628
+    },
+    "mae_reference": 0.14624244196477976,
+    "mae_simulated": 0.297436722741061,
+    "max_integer_bit_width": 8,
+    "r2_reference": 0.9955028156306278,
+    "r2_simulated": 0.9818375667964914,
+    "relative_mae": 0.09836826017865972
+  },
+  "salib_delta": "AttributeError: module 'numpy' has no attribute 'trapezoid'"
+}

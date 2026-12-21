@@ -18,6 +18,7 @@ phase1-3-design
 phase2-design
 phase3-design
 phase4-design
+phase5-design
 api/index
 vikunja-tracking
 docs-guide
@@ -113,6 +114,7 @@ loaded = load_he_bundle("build/toy.hebundle")     # checksums verified, circuit 
 | {doc}`phase2-design` | how FHE hyperparameters are searched, profiled and penalised |
 | {doc}`phase3-design` | calibration coverage, compilation, the verification gate |
 | {doc}`phase4-design` | bundle layout, provenance, the architecture-gated registry |
+| {doc}`phase5-design` | simulated explainability, sensitivity, conformal intervals, fidelity reports |
 | {doc}`phase1-3-design` | torch / Brevitas-QAT / ONNX adapters |
 | {doc}`api/index` | per-module API reference (generated from the docstrings) |
 | {doc}`vikunja-tracking` | how the plan maps to tracked tasks |

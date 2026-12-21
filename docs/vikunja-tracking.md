@@ -68,7 +68,8 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | P2.1–P2.5, P2 | done (search space, simulation scoring, penalties, profiler/objective, search + AML/audit) |
 | P3.1–P3.3, P3 | done (calibration coverage, compilation + artifacts, three-way verification gate) |
 | P4.1–P4.4, P4 | done (.hebundle layout, manifest provenance, fail-closed verify/load, architecture gate) |
-| P5–P8 | not started |
+| P5.1–P5.3, P5 | done (simulation-bound diagnostics, float-vs-FHE fidelity, report bundle) |
+| P6–P8 | not started |
 
 Documentation is now a gate, not a release chore: `docs/` is a Sphinx + MyST site
 (`docs/conf.py`, `.readthedocs.yaml`, `requirements-docs.txt`) with per-module autosummary
@@ -76,8 +77,10 @@ API pages generated from the docstrings. The Phase 8.3 deliverable is therefore 
 landed early — what remains there is the notebook suite (P8.1), the benchmark suite (P8.2)
 and hosting the built site.
 
-Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 125 tests, ~31 s;
-the full suite (126, including three Tier-2 `fhe_execute` tests) passes on this host.
+Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 173 tests, ~82 s;
+the full suite (177, including four Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
+this host. Phase 5 added 47 of those tests; the slowest are the report bundle (PDF export)
+and the nested-CV run (10 compilations).
 
 ## Conventions
 

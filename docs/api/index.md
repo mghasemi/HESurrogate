@@ -56,7 +56,24 @@ a compiled-concrete wheel.
    hesurrogate.bundle.mlflow_adapter
 ```
 
+## Explainability and uncertainty (Phase 5)
+
+```{eval-rst}
+.. autosummary::
+   :toctree: _generated
+   :nosignatures:
+
+   hesurrogate.explain.predictor
+   hesurrogate.explain.importance
+   hesurrogate.explain.ale
+   hesurrogate.explain.sensitivity
+   hesurrogate.explain.conformal
+   hesurrogate.explain.nested
+   hesurrogate.explain.fidelity
+   hesurrogate.explain.report
+```
+
 ## Reserved packages
 
-`hesurrogate.explain` (Phase 5) and `hesurrogate.runtime` (Phase 6) currently hold only
-their package docstrings; they appear here once they have public API.
+`hesurrogate.runtime` (Phase 6) currently holds only its package docstring; it appears
+here once it has public API.
