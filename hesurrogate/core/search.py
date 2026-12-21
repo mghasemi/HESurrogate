@@ -26,6 +26,7 @@ two produced it.
 from __future__ import annotations
 
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -533,6 +534,15 @@ class FHEAML(AML):
 
     def __init__(self, config: dict[str, dict[str, Any]] | None = None, *, space=None, **kwargs):
         self.space = space
+        # AML's `check_point` is a *path prefix* for one checkpoint file per candidate, and
+        # its default ("./") drops `<TaskName>.pkl` into the current directory. Redirect it
+        # to a dedicated directory so a search does not litter the working tree.
+        if kwargs.get("check_point") is None:
+            kwargs["check_point"] = "./.hesurrogate-checkpoints/"
+        prefix = str(kwargs["check_point"])
+        if prefix and not prefix.endswith(("/", "\\")):
+            kwargs["check_point"] = prefix + "/"
+        Path(kwargs["check_point"]).mkdir(parents=True, exist_ok=True)
         super().__init__(config=config, **kwargs)
         self._validate_fhe_config()
 

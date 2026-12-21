@@ -57,10 +57,15 @@ coverage.xml
 client.zip
 server.zip
 preprocessor.joblib
+quantized_model.joblib
 *.ciphertext
 *.keys
 keys/
 calibration/
+# SKSurrogate writes one search checkpoint per candidate (`<TaskName>.pkl`), and
+# FHEAML puts them here instead of the CWD (Phase 2.5).
+*.pkl
+.hesurrogate-checkpoints/
 
 # ---- Notebook / experiment byproducts ----
 .ipynb_checkpoints/
