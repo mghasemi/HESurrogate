@@ -44,7 +44,12 @@ from hesurrogate.adapters.catalog import (
     get_catalog,
 )
 
-__all__ = ["SplitFHEPipeline", "FHEPipelineNotCompiledError", "FHEBoundaryError"]
+__all__ = [
+    "SplitFHEPipeline",
+    "FHEPipelineNotCompiledError",
+    "FHEBoundaryError",
+    "inputset_fingerprint",
+]
 
 PredictionMode = Literal["clear", "simulate", "execute"]
 
@@ -534,6 +539,11 @@ def _fingerprint(array: np.ndarray) -> str:
     the producer's byte order; shape is included so a reshaped-but-equal buffer
     cannot collide with the original.
     """
+    return inputset_fingerprint(array)
+
+
+def inputset_fingerprint(array: np.ndarray) -> str:
+    """Public name for the calibration-inputset digest (Phase 3/4 provenance)."""
     contiguous = np.ascontiguousarray(array, dtype="<f8")
     digest = hashlib.sha256()
     digest.update(str(contiguous.shape).encode())
