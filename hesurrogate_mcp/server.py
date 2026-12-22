@@ -172,6 +172,113 @@ def hesurrogate_policy() -> dict[str, Any]:
     return policy_payload(runtime="mcp")
 
 
+# --------------------------------------------------------------------------- #
+# HTTP API tools (the control plane, over the wire)
+# --------------------------------------------------------------------------- #
+# These speak to a running HESurrogate API instead of touching storage directly, so an
+# agent can drive a shared deployment without filesystem access. Configuration comes from
+# the environment: ``HESURROGATE_API_URL`` and ``HESURROGATE_API_KEY``. Nothing here
+# handles a private key: the MCP surface intentionally stops at the public artifacts.
+
+
+def _api_request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+    """Call the control-plane API and return its JSON body.
+
+    Raises:
+        RuntimeError: When ``HESURROGATE_API_URL`` is unset, or the API answers with an
+            error status (the message carries the API's own ``detail``).
+    """
+    import os
+    import urllib.error
+    import urllib.request
+
+    base = (os.environ.get("HESURROGATE_API_URL") or "").rstrip("/")
+    if not base:
+        raise RuntimeError(
+            "set HESURROGATE_API_URL to the running control plane (e.g. http://127.0.0.1:8000)"
+        )
+    url = f"{base}{path}"
+    body = None
+    headers = {"Accept": "application/json"}
+    if "json" in kwargs:
+        body = json.dumps(kwargs.pop("json")).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    key = os.environ.get("HESURROGATE_API_KEY")
+    if key:
+        headers["X-API-Key"] = key
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")
+        raise RuntimeError(f"{method} {path} -> {error.code}: {detail[:500]}") from error
+
+
+@server.tool()
+def hesurrogate_preflight(task_name: str) -> dict[str, Any]:
+    """Advisory pre-flight for a task: SKSurrogate's checks plus the FHE warnings.
+
+    Reads ``GET /api/datasets/{task}/preflight``. Everything it returns is
+    ``blocking: false`` — it is advice about one-hot width, outlier-versus-quantisation
+    resolution, and calibration coverage, not a validation gate.
+    """
+    return _api_request("GET", f"/api/datasets/{task_name}/preflight")
+
+
+@server.tool()
+def hesurrogate_launch_experiment(
+    task_name: str,
+    estimator: str = "LogisticRegression",
+    n_bits_min: int = 2,
+    n_bits_max: int = 6,
+    max_iter: int = 4,
+    min_evals: int = 2,
+    cv: int = 3,
+) -> dict[str, Any]:
+    """Launch an FHE-aware search as an API job and return its job id.
+
+    Posts ``/api/experiments/{task}/run``; the search runs in the API's own child process.
+    Poll with :func:`hesurrogate_experiment_result` — the submission is not a result.
+    """
+    return _api_request(
+        "POST",
+        f"/api/experiments/{task_name}/run",
+        json={
+            "estimator": estimator,
+            "fhe_search_space": {"n_bits_min": n_bits_min, "n_bits_max": n_bits_max},
+            "search": {"max_iter": max_iter, "min_evals": min_evals, "cv": cv},
+        },
+    )
+
+
+@server.tool()
+def hesurrogate_experiment_result(task_name: str, job_id: str) -> dict[str, Any]:
+    """The leaderboard of a finished experiment job (409 while it is still running)."""
+    return _api_request("GET", f"/api/experiments/{task_name}/{job_id}/leaderboard")
+
+
+@server.tool()
+def hesurrogate_gate_verdict(
+    task_name: str, version: str, partition: str = "test", min_accuracy: float | None = None
+) -> dict[str, Any]:
+    """Evaluate the quality gates for one bundle version and return the verdicts.
+
+    Posts ``/api/gates/{task}/{version}/evaluate``. A skipped encrypted sanity check is
+    reported as skipped, never as passed — read ``failed_gates`` before trusting ``passed``.
+    """
+    body: dict[str, Any] = {"partition": partition}
+    if min_accuracy is not None:
+        body["min_accuracy"] = min_accuracy
+    return _api_request("POST", f"/api/gates/{task_name}/{version}/evaluate", json=body)
+
+
+@server.tool()
+def hesurrogate_bundle_manifest(task_name: str, version: str) -> dict[str, Any]:
+    """The schema-v2 manifest of a registered bundle (digests, FHE provenance, target)."""
+    return _api_request("GET", f"/api/bundles/{task_name}/{version}/manifest")
+
+
 def create_server() -> MCPServer:
     """Return the configured server (the module-level ``server`` is the usual entry)."""
     return server

@@ -83,7 +83,10 @@ ENV PATH=/opt/venv/bin:$PATH \
     # alone. Override per deployment (Phase 6.2 tunes this against worker count).
     OMP_NUM_THREADS=1 \
     # Hunter/override guard: never let a stray PYTHONPATH shadow the venv.
-    PYTHONPATH=""
+    PYTHONPATH="" \
+    # All state lives under one volume: datasets, jobs, logs, bundles, keys, registry,
+    # projects, auth and the audit trail (api.config.Settings).
+    HESURROGATE_API_HOME=/data
 
 COPY --from=deps-runtime /opt/venv /opt/venv
 
@@ -94,9 +97,22 @@ COPY hesurrogate_mcp ./hesurrogate_mcp
 COPY api ./api
 RUN /opt/venv/bin/python -m pip install --no-deps . \
     && useradd --create-home --uid 10001 --shell /usr/sbin/nologin hesurrogate \
-    && chown -R hesurrogate:hesurrogate /app
+    && mkdir -p /data \
+    && chown -R hesurrogate:hesurrogate /app /data
 
 USER hesurrogate
+
+# Serving defaults that only matter once the API runs. A public evaluation key is tens to
+# hundreds of megabytes, so the upload cap is generous but finite; a compile or search job
+# gets a hard wall-clock budget (the process-isolated runner enforces it).
+ENV HESURROGATE_MAX_EVAL_KEY_MB=512 \
+    HESURROGATE_MAX_UPLOAD_MB=256 \
+    HESURROGATE_JOB_TIMEOUT_S=3600 \
+    HESURROGATE_JOB_ISOLATION=process \
+    HESURROGATE_KEY_TTL_HOURS=24
+
+VOLUME ["/data"]
+EXPOSE 8000
 
 # Compilation is the smoke check that needs no data: it proves the MLIR
 # toolchain and the concrete-python wheel are intact inside the image.

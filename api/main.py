@@ -69,6 +69,7 @@ from .routers import inference as inference_router
 from .routers import jobs as jobs_router
 from .routers import keys as keys_router
 from .routers import legacy
+from .routers import projects as projects_router
 from .routers import registry as registry_router
 from .routers import reports as reports_router
 from .safety import UnsafeName
@@ -461,6 +462,7 @@ def create_app(
     app.include_router(registry_router.router)
     app.include_router(keys_router.router)
     app.include_router(inference_router.router)
+    app.include_router(projects_router.router)
     app.include_router(jobs_router.router)
     app.include_router(legacy.router)
 

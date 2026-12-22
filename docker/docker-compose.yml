@@ -1,13 +1,15 @@
 name: hesurrogate
 
-# Development/serving compose file. The build context is the repository root
+# Development / serving compose file. The build context is the repository root
 # (`..`) because docker/Dockerfile copies the package sources from there.
 #
 #   docker compose -f docker/docker-compose.yml build
 #   docker compose -f docker/docker-compose.yml run --rm hesurrogate-dev pytest
+#   docker compose -f docker/docker-compose.yml up hesurrogate-api
 #
-# Phase 6 will add the split serving topology here (client SDK outside the
-# server boundary, `hesurrogate.runtime.server` behind FastAPI).
+# The split topology is a property of the *protocol*, not of the compose file: the client SDK
+# runs wherever the data lives, and the server only ever receives ciphertexts. The API service
+# below is the one that sees neither features nor the private key.
 
 services:
   # Runtime image: pinned FHE stack, non-root, no test tooling.
@@ -22,6 +24,60 @@ services:
       OMP_NUM_THREADS: "1"
     command: ["python", "-c", "import hesurrogate; print('hesurrogate', hesurrogate.__version__)"]
 
+  # Control plane + serving plane in one process (the single-process deployment this project
+  # ships). State is a named volume so jobs, bundles, keys and the audit trail survive a
+  # recreate. Publishing 8000 is a deployment decision — the default binds it on the host so
+  # a local client can use it, and a public deployment puts TLS and auth in front.
+  hesurrogate-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: runtime
+    image: hesurrogate:api
+    environment:
+      OMP_NUM_THREADS: "1"
+      HESURROGATE_API_HOME: /data
+      # Evaluation keys are large; the cap is enforced while streaming.
+      HESURROGATE_MAX_EVAL_KEY_MB: "512"
+      # Hard wall-clock budget per compile/search job (process isolation enforces it).
+      HESURROGATE_JOB_TIMEOUT_S: "3600"
+      HESURROGATE_JOB_ISOLATION: process
+      # Authentication: leave these unset for a localhost-only instance, and set both for
+      # anything reachable from another machine. The API refuses to start with
+      # HESURROGATE_REQUIRE_AUTH=1 and no credential.
+      HESURROGATE_REQUIRE_AUTH: "0"
+      # HESURROGATE_API_KEY: change-me
+      # HESURROGATE_ADMIN_USERNAME: admin
+      # HESURROGATE_ADMIN_PASSWORD: change-me
+    volumes:
+      - hesurrogate-data:/data
+    ports:
+      - "8000:8000"
+    healthcheck:
+      # /api/ready reports versions, target hardware, linker and storage; /api/health is
+      # deliberately cheap and would pass even with an unusable data directory.
+      test:
+        - "CMD-SHELL"
+        - "python -c \"import urllib.request,json,sys; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/ready')); sys.exit(0 if d['status']=='ready' else 1)\""
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    # A single worker: the job manager lives in-process, and two workers would each own
+    # half the job records. Scale with the compute budget, not with uvicorn workers.
+    command:
+      - "uvicorn"
+      - "api.main:create_app"
+      - "--factory"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8000"
+      - "--workers"
+      - "1"
+      - "--timeout-keep-alive"
+      - "75"
+
   # Dev/test image: same pins plus pytest/ruff; runs the Tier-1 suite by default.
   hesurrogate-dev:
     build:
@@ -35,3 +91,6 @@ services:
       # Source is baked in; mount only to iterate on tests without a rebuild.
       - ../tests:/app/tests:ro
     command: ["pytest", "-m", "not fhe_compile and not fhe_execute", "-q"]
+
+volumes:
+  hesurrogate-data:
