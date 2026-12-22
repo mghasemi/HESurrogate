@@ -5,6 +5,7 @@
  */
 
 import { get, patch, post } from "./client";
+import type { RequestOptions } from "./client";
 import { subscribeJobStream } from "./websocket";
 import type {
   ActiveJobsResponse,
@@ -18,8 +19,10 @@ export const listJobs = (taskName?: string) =>
   get<JobsResponse>("/api/jobs", { query: { task_name: taskName } });
 
 /** Summaries of jobs actually live in this API process (cheap 4 s poll). */
-export const listActiveJobs = (taskName?: string) =>
-  get<ActiveJobsResponse>("/api/jobs/active", { query: { task_name: taskName } });
+export const listActiveJobs = (
+  taskName?: string,
+  options: Pick<RequestOptions, "silent"> = { silent: true },
+) => get<ActiveJobsResponse>("/api/jobs/active", { query: { task_name: taskName }, ...options });
 
 export const getJob = (jobId: string) =>
   get<JobRecord>(`/api/jobs/${encodeURIComponent(jobId)}`);

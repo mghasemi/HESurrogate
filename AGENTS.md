@@ -326,6 +326,15 @@ the Docs.
     base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
     `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
     tests pass; build/lint clean.
+  * **P0.3 — complete.** `webui/src/layout/`: auth gate (`auth.tsx`, `Login.tsx`),
+    shell + grouped sidebar (6 groups / 17 routes as lazy placeholder pages), top bar
+    (task picker persisted in `hesurrogate_task`, `N jobs active` 4 s poll, serving pill
+    from registry `production` alias, API online/offline, `arch · DEVICE` badge, identity
+    menu), notification region; 48 Vitest tests. API additions: `GET /api/tasks`
+    (storage + job/project aggregation, ACL-filtered) and `aliases` on
+    `GET /api/registry/{task}`. Trap fixed: Vite proxy needs `changeOrigin: false` or the
+    API CSRF guard 403s session-authenticated mutations. Live-verified in both open and
+    auth-enforced modes. Docs: `docs/webui-design.md` P0.3.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

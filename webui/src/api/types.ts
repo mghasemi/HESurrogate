@@ -422,8 +422,14 @@ export interface RegistryTaskResponse {
   task_name: string;
   host: Record<string, unknown>;
   versions: Record<string, BundleVersionEntry>;
+  /** Lifecycle pointers (``latest``, ``candidate``, ``production``, …) → version id. */
+  aliases: Record<string, string>;
   named_aliases: Record<string, { model_version: string; state?: string; [key: string]: unknown }>;
   history: Array<Record<string, unknown>>;
+}
+
+export interface TasksResponse {
+  tasks: string[];
 }
 
 export interface PromoteRequest {

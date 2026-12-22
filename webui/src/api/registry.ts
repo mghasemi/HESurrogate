@@ -4,6 +4,7 @@
  */
 
 import { get, post } from "./client";
+import type { RequestOptions } from "./client";
 import type {
   PromoteRequest,
   PromoteResponse,
@@ -16,8 +17,10 @@ function seg(value: string): string {
   return encodeURIComponent(value);
 }
 
-export const registryTask = (taskName: string) =>
-  get<RegistryTaskResponse>(`/api/registry/${seg(taskName)}`);
+export const registryTask = (
+  taskName: string,
+  options: Pick<RequestOptions, "silent"> = {},
+) => get<RegistryTaskResponse>(`/api/registry/${seg(taskName)}`, options);
 
 /** Promote one version; a 409 names an architecture mismatch against `host`. */
 export const promoteVersion = (taskName: string, version: string, body: PromoteRequest) =>

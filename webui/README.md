@@ -12,7 +12,13 @@ model files, datasets or keys on disk.
   module per API domain (`auth`, `jobs`, `datasets`, `experiments`, `compilation`,
   `bundles`, `evaluation`, `explain`, `reports`, `gates`, `registry`, `keys`, `inference`,
   `projects`, `design`, `legacy`) re-exported from `index.ts`. Unit tests sit beside them.
-- `src/pages/` — lazy-loaded pages; the auth gate + shell land in `src/layout/` (P0.3).
+- `src/layout/` — the auth gate (`auth.tsx`, `Login.tsx`), the shell (`Shell.tsx`),
+  sidebar/navigation (`Sidebar.tsx`, `navigation.ts`), top bar (`Topbar.tsx`, `hooks.ts` —
+  polling with `silent`), shared task state (`tasks.tsx`, localStorage `hesurrogate_task`)
+  and the notification region.
+- `src/components/ui.tsx` — small shared primitives (Badge, Loading, ErrorNote, EmptyState).
+- `src/pages/` — lazy-loaded routes; every route exists now as an honest placeholder naming
+  its plan item, filled in by P1–P7.
 - `legacy/index.html` — the Phase-6 single-file dashboard, kept only as a fallback served
   by `api/webui.py` when no Vite build exists.
 - `dist/` — `npm run build` output (git-ignored). FastAPI serves it directly when present.

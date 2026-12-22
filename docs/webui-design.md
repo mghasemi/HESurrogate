@@ -124,3 +124,83 @@ each page grows its own fetch call and its own error handling.
 - `predictFhe` returns the raw binary response and exposes the execution headers
   (`X-FHE-Execution-Ms`, `X-Request-ID`, `X-HESurrogate-Rows`) rather than parsing the
   framed ciphertexts — decryption stays client-side, as the boundary requires.
+
+## P0.3 — Auth gate & app shell
+
+### Why
+
+Every route has to be gated by the same identity check, and the header has to show the
+same live facts (which task, which model is serving, whether the API is reachable, which
+hardware the circuits target). Centralising that in one shell keeps pages from re-inventing
+auth and polling.
+
+### Decisions
+
+- **Auth gate above every route.** `webui/src/layout/auth.tsx` probes
+  `/api/auth/status` then `/api/auth/me` (honours the HttpOnly session cookie *and* a
+  localStorage API key). Open mode (`auth_enforced: false`) renders the shell directly;
+  enforced + anonymous renders `Login.tsx` instead of any route. The sign-in screen offers
+  username/password (session cookie), an API-key form, and — when `bootstrap_required` —
+  the server-side env instructions (`HESURROGATE_ADMIN_USERNAME/PASSWORD`) instead of a
+  form that cannot succeed.
+- **Sidebar** mirrors the plan's groups exactly: Overview (Dashboard, Projects),
+  1. Data (Datasets, Data Preprocessing, Feature Analysis, Experiment Design), 2. Model
+  (Experiments, Evaluation, Explain, Model Bundles), 3. Release (Quality Gates, Registry &
+  Deployment), 4. Operate (Evaluation Keys, Encrypted Inference), System (Jobs, Logs,
+  Settings / Audit). Off-canvas below 920 px with a scrim; closing happens on navigation.
+- **Top bar** (`Topbar.tsx`): shared task picker (`localStorage` key `hesurrogate_task`,
+  `<select>` + `+ Add new task…` inline input), `N jobs active` pill polling
+  `GET /api/jobs/active` every 4 s (hidden at 0), `Serving <version> · <task>` pill from the
+  registry's `production` lifecycle alias (refreshed every 15 s for the selected task), API
+  online/offline indicator (`/api/health`, 10 s), hardware badge (`arch · DEVICE` from
+  `/api/ready`, e.g. `x86_64 · CPU`), and the identity menu (username · admin, source,
+  Settings link, Sign out).
+- **Every polling query is `silent`** so an outage shows in the indicator instead of
+  pushing a toast every 4 s.
+- **Notification region** renders the P0.2 store (`useSyncExternalStore` on a stable
+  snapshot) with level colours, status/code, request id, dismiss and clear-all.
+- **API additions the shell needed (measured gaps in the previous API):**
+  - `GET /api/tasks` (new `api/routers/tasks.py`) aggregates task names from the per-task
+    storage layout (`datasets/`, `bundles/`, `registry/`, `reports/`, `checkpoints/`) and
+    `task_name` fields in job/project records, filtered through the task ACL
+    (`acl.visible_ids`).
+  - `GET /api/registry/{task}` now includes `aliases` (lifecycle pointers such as
+    `latest`/`production`) from `registry.summary()`, so the serving pill needs one
+    request instead of inferring from version states.
+- **Pages are lazy placeholder chunks** (17 routes + NotFound), each naming the plan item
+  that will replace it; no page fakes data.
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| `npm run test` | 5 files, **48 tests pass** (~1.1 s); 9 new layout tests cover gate, API-key login, bootstrap note, sidebar groups, pills, task picker persistence, identity menu, notification region |
+| `npm run build` | 18 lazy page chunks + `Login` chunk (3.17 kB); shared JS 317.68 kB (101.04 kB gzip), CSS 6.58 kB |
+| `npm run lint` | exit 0 (3 fast-refresh warnings on context+hook exports) |
+| Live, open mode (API :8013 + Vite :5174) | 6 sidebar groups / 17 links; top bar shows `API online`, `x86_64 · CPU`, `no auth` |
+| Live, auth enforced | `/` renders Sign in with no sidebar; login as bootstrapped admin shows `admin · admin`; a partition POST via the UI proxy went 403 → 201 after the proxy fix below |
+| Live task picker | task created through the API appeared in `/api/tasks` and the picker after refresh; selecting it persisted `hesurrogate_task` |
+| Python fast suite | 356 tests pass (354 + 2 new `tests/api/test_tasks_listing.py`) |
+
+**Measured trap fixed in the same item:** the Vite dev proxy used `changeOrigin: true`,
+which rewrites `Host` to `127.0.0.1:8013` while the browser sends
+`Origin: http://localhost:5174`. The API's CSRF guard requires them to match for
+cookie-authenticated mutations, so every session-authenticated POST from the dev UI was a
+403. `changeOrigin: false` preserves the browser's `Host` and the same request succeeds
+(201).
+
+### Deliberate non-goals for P0.3
+
+- No real page content (P1+); placeholders name their plan item.
+- No dedicated serving-pin API: the pill reads the registry `production` alias (the record
+  a serving host serves by default) until P6.2's pin card defines its storage.
+- Toast auto-dismiss timers (manual dismiss + clear-all only).
+
+### Honest gaps
+
+- `/api/tasks` refreshes every 15 s; a page that registers a new task should
+  `invalidateQueries(["tasks"])` for immediate visibility (planned in P1.2).
+- The sign-in bootstrap text has no `python -m api.auth` CLI to point at — `api/auth.py`
+  has no `__main__` — so it documents the environment-variable bootstrap only.
+- Identity menu is a native `<details>` element; no focus-trap/escape handling beyond
+  browser defaults.

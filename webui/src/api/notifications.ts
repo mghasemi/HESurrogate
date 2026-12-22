@@ -29,9 +29,11 @@ type Listener = (notifications: AppNotification[]) => void;
 let nextId = 1;
 const items: AppNotification[] = [];
 const listeners = new Set<Listener>();
+/** Stable snapshot for React's useSyncExternalStore (identity changes only on emit). */
+let snapshot: AppNotification[] = [];
 
 function emit(): void {
-  const snapshot = items.map((item) => ({ ...item }));
+  snapshot = items.map((item) => ({ ...item }));
   for (const listener of listeners) listener(snapshot);
 }
 
@@ -77,7 +79,7 @@ export function subscribeNotifications(listener: Listener): () => void {
 }
 
 export function getNotifications(): AppNotification[] {
-  return items.map((item) => ({ ...item }));
+  return snapshot;
 }
 
 export function dismissNotification(id: number): void {

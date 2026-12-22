@@ -72,6 +72,7 @@ from .routers import legacy
 from .routers import projects as projects_router
 from .routers import registry as registry_router
 from .routers import reports as reports_router
+from .routers import tasks as tasks_router
 from .safety import UnsafeName
 
 __all__ = ["create_app", "create_control_plane"]
@@ -463,6 +464,7 @@ def create_app(
     app.include_router(inference_router.router)
     app.include_router(projects_router.router)
     app.include_router(jobs_router.router)
+    app.include_router(tasks_router.router)
     app.include_router(legacy.router)
 
     # Capture core + control-plane log records into the per-job store. The handler only

@@ -155,6 +155,7 @@ def test_promotion_records_the_architecture_it_checked(bundle):
 
     index = client.get(f"/api/registry/{task}").json()
     assert index["versions"]["v1"]["state"] == "staging"
+    assert index["aliases"]["staging"] == "v1"
     assert index["host"]["os"] == body["target"]["os"]
 
 

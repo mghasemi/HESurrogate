@@ -13,6 +13,7 @@ export * from "./notifications";
 export * from "./client";
 export * from "./websocket";
 export * from "./health";
+export * from "./tasks";
 export * from "./auth";
 export * from "./jobs";
 export * from "./datasets";

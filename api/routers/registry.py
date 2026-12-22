@@ -62,6 +62,7 @@ def registry_task(task_name: str) -> dict[str, Any]:
         "task_name": task_name,
         "host": registry.host_target,
         "versions": versions,
+        "aliases": registry.summary(task_name)["aliases"],
         "named_aliases": aliases,
         "history": registry.history(task_name),
     }

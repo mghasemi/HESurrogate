@@ -1,10 +1,14 @@
-import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 
-export default function NotFound({ back }: { back: ReactNode }) {
+export default function NotFound() {
   return (
-    <main style={{ padding: 24 }}>
-      <h1 style={{ fontSize: 18, margin: "0 0 8px" }}>Page not found</h1>
-      <p style={{ color: "var(--muted)" }}>{back}</p>
-    </main>
+    <div className="page">
+      <header className="page-head">
+        <h1>Page not found</h1>
+      </header>
+      <p className="muted">
+        No page lives at this address. <Link to="/">Go to the Dashboard</Link>.
+      </p>
+    </div>
   );
 }
