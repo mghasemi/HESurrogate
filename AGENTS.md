@@ -169,7 +169,7 @@ the Docs.
   `dev` targets, `binutils` included, verified by running the suites inside the image).
   `linux/arm64` remains upstream-blocked (no aarch64 wheel; Zama image amd64-only) — tracked as the
   entry condition on Vikunja P0.2.
-- **Phase 1 — complete (1.1, 1.2, 1.3).** `hesurrogate/adapters/catalog.py` (allow-list of 21
+- **Phase 1 — complete (1.1, 1.2, 1.3).** `hesurrogate/adapters/catalog.py` (allow-list of 20
   compile-able estimators, structural FHE contract, evidence-backed exclusions),
   `hesurrogate/core/split.py` (`SplitFHEPipeline`: boundary validation, `fit`, `predict_clear`,
   `predict_simulate`, `predict_fhe`, `compile`, `fhe_summary`), and
@@ -256,7 +256,8 @@ the Docs.
   2048. Bundle save refuses a radix circuit. Design + numbers: `docs/phase7-design.md`.
   **The Rust crate is generated but never compiled**: no Rust toolchain on the host and
   `crates.io` 403 — the manifest and the crate README both say so.
-- **Phase 8 — in progress.**
+- **Phase 8 — complete (P8.1–P8.3).** Only publishing the built docs site (Read the Docs or
+  gh-pages, an account decision) remains open.
   * **P8.1 — complete.** `notebooks/01_fhe_tabular_classification.ipynb`,
     `02_brevitas_qat_surrogate.ipynb`, `03_fhe_explainability_and_fidelity.ipynb`, each
     executed headlessly (`nbclient`, `allow_errors=False`, 0 errors) and shipped **without**

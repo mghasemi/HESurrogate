@@ -57,6 +57,12 @@ def _pipeline(**estimator_params) -> SplitFHEPipeline:
 
 
 # ------------------------------------------------------------------------ catalog
+def test_catalog_entry_count_is_pinned():
+    """Pin the catalogue size so docs drift (e.g. claiming 21) fails fast."""
+    assert len(get_catalog()) == 20
+    assert len(list_fhe_estimators()) == 20
+
+
 def test_catalog_entries_are_importable_and_correct_type():
     """Every catalogue row must actually resolve to a class in concrete.ml.sklearn."""
     import concrete.ml.sklearn as cml

@@ -8,7 +8,7 @@ as one parent task per phase and one subtask per numbered plan item.
 | Server | `http://192.168.1.70:3456` |
 | Project | **HESurrogate — FHE-compatible SKSurrogate** |
 | Project id | **42** |
-| Tasks | 43 (9 phase parents + 34 subtasks) |
+| Tasks | 44 (9 phase parents + 34 subtasks + 1 review task 1126) |
 
 ## Task ids
 
@@ -61,7 +61,7 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | `P8.2` | 1051 |
 | `P8.3` | 1052 |
 
-## Status snapshot (2026-12-21)
+## Status snapshot (2026-12-22)
 
 | Item | State |
 | :--- | :--- |
@@ -82,7 +82,7 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | P8.1 (three executed example notebooks) | done |
 | P8.2 (benchmark suite across linear/tree/XGBoost/QAT) | done |
 | P8.3 (deployment + migration guides) | done, hosting still open (Read the Docs or gh-pages needs an account decision) |
-| P8 | open — 3 of 3 subtasks done, hosting outstanding |
+| P8 | done (P8.1–P8.3 closed 2026-12-21; hosting the built site remains an account decision) |
 
 Documentation is now a gate, not a release chore: `docs/` is a Sphinx + MyST site
 (`docs/conf.py`, `.readthedocs.yaml`, `requirements-docs.txt`) with per-module autosummary
@@ -91,9 +91,10 @@ notebook suite (`docs/notebooks.md`), the deployment guide and the SKSurrogate m
 — so what is left is hosting the built site (Read the Docs or gh-pages), which needs an
 account decision rather than code.
 
-Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 270 tests, ~120 s;
-the full suite (280, including ten Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
-this host. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
+Test state (2026-12-22): `pytest -m "not fhe_compile and not fhe_execute"` → 382 tests;
+the full suite collects 394 (12 Tier-2 `fhe_compile`/`fhe_execute` tests) on this host.
+That count includes the API and Web UI phases, which landed after the earlier 270-test
+snapshot. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
 runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin);
 P6.2b added 32 (hybrid adapter, bundle + leak guards, client loading, simulate gate,
 runtime routes + key policy, and the two-keygen encrypted roundtrip); Phase 7 added 26 plus
