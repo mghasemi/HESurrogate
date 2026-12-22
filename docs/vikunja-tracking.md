@@ -91,8 +91,8 @@ notebook suite (`docs/notebooks.md`), the deployment guide and the SKSurrogate m
 — so what is left is hosting the built site (Read the Docs or gh-pages), which needs an
 account decision rather than code.
 
-Test state (2026-12-22): `pytest -m "not fhe_compile and not fhe_execute"` → 382 tests;
-the full suite collects 394 (12 Tier-2 `fhe_compile`/`fhe_execute` tests) on this host.
+Test state (2026-12-22): `pytest -m "not fhe_compile and not fhe_execute"` → 383 tests;
+the full suite collects 395 (12 Tier-2 `fhe_compile`/`fhe_execute` tests) on this host.
 That count includes the API and Web UI phases, which landed after the earlier 270-test
 snapshot. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
 runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin);

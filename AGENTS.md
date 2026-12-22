@@ -81,6 +81,12 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
+Current suite size (2026-12-22, measured on the dev host): **383** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute"`), **12** Tier-2 tests
+(`fhe_compile`/`fhe_execute`), **395** collected; plus **59** Vitest tests (8 files) in `webui/`.
+The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
+current total.
+
 | Tier | Command | Allowed to touch |
 | :--- | :--- | :--- |
 | 1 — fast (every PR) | `pytest -m "not fhe_compile and not fhe_execute"` | plaintext fit, **small** `compile()`, `fhe="simulate"`, manifest serialization |
