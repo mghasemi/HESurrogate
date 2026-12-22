@@ -118,6 +118,32 @@ The runtime is a FastAPI app built by `create_app(root, threads=..., device=...,
 There is no implicit empty default root: a server that silently serves nothing is worse than
 one that refuses to start.
 
+## Identity and access
+
+Three modes, chosen by environment, and the server picks the *least* convenient one that is
+still secure by default for a localhost instance:
+
+| Mode | Trigger | Behaviour |
+| :--- | :--- | :--- |
+| open | no `HESURROGATE_API_KEY`, no `HESURROGATE_REQUIRE_AUTH` | every `/api` endpoint except `/api/health` is reachable. The app logs a warning at startup saying exactly that — it is a dev mode, not a default to inherit. |
+| shared key | `HESURROGATE_API_KEY=…` | every request must send `X-API-Key` (or a `Authorization: Bearer` token) with that value. One identity (`ci`), no per-user records. |
+| accounts | `HESURROGATE_REQUIRE_AUTH=1` | per-user records; a session cookie (HttpOnly, `SameSite=strict`, CSRF-checked on mutations) or a per-user API key. Set `HESURROGATE_ADMIN_USERNAME` / `HESURROGATE_ADMIN_PASSWORD` to bootstrap the first admin; the process refuses to start with `REQUIRE_AUTH=1` and no credential. |
+
+Per-user API keys are shown **once** at creation (`POST /api/auth/keys`), stored hashed, and
+listed by prefix only. Passwords are scrypt with a per-password salt; login attempts are
+rate-limited. `GET /api/auth/status` says which mode is active, `GET /api/auth/me` who you are,
+and `POST /api/auth/password` rotates your own credential.
+
+Ownership is separate from identity: tasks and projects carry ACL claims (`api/acl.py`), so a
+valid session for another user does not read your dataset, your bundle or your evaluation key.
+The audit trail is `audit/audit.jsonl` — append-only, one JSON object per deliberate action,
+recording identity, task, sizes and SHA-256 digests. It never records a password, a key body or
+a request payload.
+
+Effort limits are configuration, not code: `HESURROGATE_MAX_UPLOAD_MB` for datasets,
+`HESURROGATE_MAX_EVAL_KEY_MB` for evaluation keys, `HESURROGATE_JOB_TIMEOUT_S` for compile and
+search jobs, and `HESURROGATE_RATE_LIMIT_*` for the per-client request budget.
+
 ## Gates a bundle must pass before it is served
 
 1. **Checksums.** `verify_he_bundle` re-hashes every artifact against the manifest, and the

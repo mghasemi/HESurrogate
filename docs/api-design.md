@@ -70,6 +70,13 @@ retraining, authenticated /predict over plaintext, heterogeneous stacking ensemb
 encrypted forecasting, and private-key custody. `/api/policy` publishes the list as data, so a
 client cannot invent a route and assume it exists.
 
+**Research records are append-only.** A project holds a question, a hypothesis and a decision
+criterion, and moves through `proposed → under_investigation → supported | contradicted |
+inconclusive`. An illegal transition is a 409 that names the allowed ones, and evidence is only
+ever appended — an entry carries the artifacts it cites (version, manifest digest, gate verdict)
+so a reader can re-run the check instead of trusting the prose. The rationale is the one behind
+`*_before_fix.json` snapshots: a hypothesis edited to fit its result is not evidence.
+
 ## How a client uses it
 
 The chain a real client follows, and the one the end-to-end test executes
