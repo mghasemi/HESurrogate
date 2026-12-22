@@ -7,7 +7,7 @@
  * sensitivity surrogate is a plaintext regressor fitted on the partition.
  */
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import {
@@ -93,20 +93,16 @@ export default function FeatureAnalysis() {
     enabled: !!task,
     retry: false,
   });
-  const partitions = describeQ.data?.partitions ?? [];
+  const partitions = useMemo(() => describeQ.data?.partitions ?? [], [describeQ.data?.partitions]);
   const config = describeQ.data?.config;
   const target = (config?.target as string | null | undefined) ?? null;
 
-  const [partition, setPartition] = useState("");
-  useEffect(() => {
-    if (!partitions.length) {
-      setPartition("");
-      return;
-    }
-    if (!partitions.some((entry) => entry.name === partition)) {
-      setPartition(partitions.some((entry) => entry.name === "train") ? "train" : partitions[0].name);
-    }
-  }, [partitions, partition, task]);
+  const [partitionPreference, setPartition] = useState("");
+  const partition = partitions.some((entry) => entry.name === partitionPreference)
+    ? partitionPreference
+    : partitions.some((entry) => entry.name === "train")
+      ? "train"
+      : (partitions[0]?.name ?? "");
 
   const [method, setMethod] = useState<"sobol" | "morris" | "delta-mmnt">("sobol");
   const [topK, setTopK] = useState(10);
@@ -308,9 +304,7 @@ export default function FeatureAnalysis() {
                   </div>
                 )}
                 <div className="hint">
-                  {Array.isArray(result.interpretation?.limitations)
-                    ? (result.interpretation?.limitations as string[]).join(" ")
-                    : ""}
+                  {(result.interpretation?.limitations as string[] | undefined)?.join(" ") ?? ""}
                 </div>
               </div>
             )}

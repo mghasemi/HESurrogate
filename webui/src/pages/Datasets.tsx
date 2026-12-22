@@ -6,7 +6,7 @@
  * (counts only) and label encoding into a new immutable partition.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { UploadCloud } from "lucide-react";
 
@@ -281,8 +281,16 @@ function Inspector({
     queryFn: () => sensitiveScan(task, partition),
     retry: false,
   });
+  const [draftSource, setDraftSource] = useState({ ignored, partition, task });
   const [ignoredDraft, setIgnoredDraft] = useState<string[]>(ignored);
-  useEffect(() => setIgnoredDraft(ignored), [ignored, partition, task]);
+  if (
+    draftSource.ignored !== ignored ||
+    draftSource.partition !== partition ||
+    draftSource.task !== task
+  ) {
+    setDraftSource({ ignored, partition, task });
+    setIgnoredDraft(ignored);
+  }
 
   const targetMutation = useMutation({
     mutationFn: (next: string | null) => setTarget(task, next),
@@ -608,23 +616,19 @@ export default function Datasets() {
   });
   const partitions = useMemo(() => describeQ.data?.partitions ?? [], [describeQ.data?.partitions]);
   const config = describeQ.data?.config;
-  const [selected, setSelected] = useState<string>("");
-
-  useEffect(() => {
-    if (!partitions.length) {
-      setSelected("");
-      return;
-    }
-    if (!partitions.some((entry) => entry.name === selected)) {
-      setSelected(
-        partitions.some((entry) => entry.name === "train") ? "train" : partitions[0].name,
-      );
-    }
-  }, [partitions, selected, task]);
+  const [selectedPreference, setSelected] = useState<string>("");
+  const selected = partitions.some((entry) => entry.name === selectedPreference)
+    ? selectedPreference
+    : partitions.some((entry) => entry.name === "train")
+      ? "train"
+      : (partitions[0]?.name ?? "");
 
   const current = partitions.find((entry) => entry.name === selected);
   const target = (config?.target as string | null | undefined) ?? null;
-  const ignored = (config?.ignored_columns as string[] | undefined) ?? [];
+  const ignored = useMemo(
+    () => (config?.ignored_columns as string[] | undefined) ?? [],
+    [config?.ignored_columns],
+  );
 
   if (!task) {
     return (
