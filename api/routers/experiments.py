@@ -178,6 +178,7 @@ def leaderboard(task_name: str, job_id: str) -> dict[str, Any]:
         "task_name": task_name,
         "status": status,
         "leaderboard": result.get("leaderboard"),
+        "candidates": result.get("candidates") or [],
         "dataset": result.get("dataset"),
         "spec": result.get("spec"),
         "audit": result.get("audit"),

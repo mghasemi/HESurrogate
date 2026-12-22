@@ -337,6 +337,9 @@ export interface SearchEffort {
 
 export interface ExperimentRequest {
   estimator?: string;
+  strategy?: "surrogate" | "eoa" | "single" | string;
+  max_generations?: number;
+  surrogate_itrs?: number | null;
   fhe_search_space?: FHESearchSpace;
   fhe_budget?: FHEBudget;
   search?: SearchEffort;
@@ -384,9 +387,40 @@ export interface LeaderboardResponse {
   task_name: string;
   status: JobStatus;
   leaderboard: Record<string, unknown> | null;
+  candidates?: ExperimentCandidate[];
   dataset: Record<string, unknown> | null;
   spec: Record<string, unknown> | null;
   audit: Record<string, unknown> | null;
+}
+
+/** One evaluated candidate from an experiment's search trial ledger. */
+export interface ExperimentCandidate {
+  trial: number | string | null;
+  status?: string | null;
+  stage?: string | null;
+  params?: Record<string, unknown>;
+  n_bits?: number | null;
+  max_depth?: number | null;
+  n_estimators?: number | null;
+  evaluation_mode?: string | null;
+  cv_score?: number | null;
+  folds_scored?: number | null;
+  folds_admissible?: number | null;
+  folds_rejected?: number | null;
+  max_integer_bit_width?: number | null;
+  programmable_bootstrap_count?: number | null;
+  latency_ms_proxy?: number | null;
+  overflow_count?: number | null;
+  compile_failure_count?: number | null;
+  violation_count?: number | null;
+  violations?: string[];
+  penalised?: boolean;
+  pipeline_summary?: string;
+  clear_score?: number | null;
+  simulated_refit_score?: number | null;
+  clear_vs_simulated_delta?: number | null;
+  is_best?: boolean;
+  error?: string | null;
 }
 
 export interface CompileRequest {

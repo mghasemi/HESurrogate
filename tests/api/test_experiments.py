@@ -175,3 +175,113 @@ def test_the_baseline_is_one_candidate_not_a_search(client):
     assert spec["n_bits"] == [4, 4]
     assert spec["max_iter"] == 1
     assert record["kind"] == "fhe_baseline"
+
+
+def test_unknown_strategy_and_both_error_knobs_are_refused(client):
+    task = _task()
+    _register(client, task)
+    bad_strategy = client.post(
+        f"/api/experiments/{task}/run", json={"strategy": "genetic"}
+    )
+    assert bad_strategy.status_code == 422
+    # Pydantic's Literal rejects an unknown strategy before the router's refusal handler.
+    assert "strategy" in bad_strategy.text
+
+    both_errors = client.post(
+        f"/api/experiments/{task}/run",
+        json={"fhe_search_space": {"p_error": 0.001, "global_p_error": 0.01}},
+    )
+    assert both_errors.status_code == 422
+    assert "only one of p_error" in str(both_errors.json()["detail"])
+
+
+def test_candidates_list_carries_circuit_telemetry(client):
+    task = _task()
+    _register(client, task)
+    response = client.post(
+        f"/api/experiments/{task}/run",
+        json={
+            "estimator": "LogisticRegression",
+            "strategy": "single",
+            "fhe_search_space": {"n_bits_min": 4, "n_bits_max": 4},
+            "search": {"cv": 2, "max_iter": 2, "min_evals": 1},
+        },
+    )
+    assert response.status_code == 202, response.text
+    job_id = response.json()["job_id"]
+    record = _wait(client, job_id)
+    assert record["status"] == "completed", record.get("error")
+    result = record["result"]
+    candidates = result["candidates"]
+    assert len(candidates) == 1
+    row = candidates[0]
+    assert row["is_best"] is True
+    assert row["n_bits"] == 4
+    assert 0.0 <= row["cv_score"] <= 1.0
+    assert row["max_integer_bit_width"] >= 1
+    assert row["overflow_count"] == 0
+    assert "StandardScaler" in row["pipeline_summary"]
+    assert row["clear_score"] == result["leaderboard"]["accuracy_clear"]
+    assert row["simulated_refit_score"] == result["leaderboard"]["accuracy_simulated"]
+
+    board = client.get(f"/api/experiments/{task}/{job_id}/leaderboard").json()
+    assert len(board["candidates"]) == 1
+    assert board["leaderboard"]["strategy"] == "single"
+
+
+def test_tree_depth_bounds_are_searched_by_full_parameter_name(client):
+    task = _task()
+    _register(client, task, names=("train",))
+    response = client.post(
+        f"/api/experiments/{task}/run",
+        json={
+            "estimator": "DecisionTreeClassifier",
+            "strategy": "surrogate",
+            "fhe_search_space": {
+                "n_bits_min": 4,
+                "n_bits_max": 4,
+                "max_depth": {"min": 2, "max": 3},
+            },
+            "search": {"cv": 2, "max_iter": 2, "min_evals": 1},
+        },
+    )
+    assert response.status_code == 202, response.text
+    record = _wait(client, response.json()["job_id"])
+    assert record["status"] == "completed", record.get("error")
+    rows = record["result"]["candidates"]
+    assert rows
+    depths = [row["max_depth"] for row in rows]
+    assert all(depth in (2, 3) for depth in depths)
+    assert any(row["max_depth"] is not None for row in rows)
+
+
+def test_eoa_strategy_screens_structures_then_rescores_the_winner(client):
+    task = _task()
+    _register(client, task)
+    response = client.post(
+        f"/api/experiments/{task}/run",
+        json={
+            "estimator": "LogisticRegression",
+            "strategy": "eoa",
+            "max_generations": 1,
+            "surrogate_itrs": 2,
+            "fhe_search_space": {"n_bits_min": 4, "n_bits_max": 4},
+            "search": {"cv": 2, "max_iter": 2, "min_evals": 1},
+        },
+    )
+    assert response.status_code == 202, response.text
+    record = _wait(client, response.json()["job_id"])
+    assert record["status"] == "completed", record.get("error")
+    result = record["result"]
+    assert result["leaderboard"]["strategy"] == "eoa"
+    assert "plaintext" in result["leaderboard"]["note"]
+    assert 0.0 <= result["leaderboard"]["accuracy_simulated"] <= 1.0
+    rows = result["candidates"]
+    structure_rows = [row for row in rows if row["stage"] == "structure_screen"]
+    winners = [row for row in rows if row["stage"] == "fhe_rescore"]
+    assert structure_rows
+    assert all(row["evaluation_mode"] == "plaintext" for row in structure_rows)
+    assert len(winners) == 1
+    assert winners[0]["is_best"] is True
+    assert winners[0]["max_integer_bit_width"] >= 1
+    assert winners[0]["simulated_refit_score"] == result["leaderboard"]["accuracy_simulated"]

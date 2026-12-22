@@ -326,6 +326,19 @@ the Docs.
     base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
     `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
     tests pass; build/lint clean.
+  * **P2 — complete (P2.1–P2.3).** Experiments page: non-blocking FHE pre-flight advisory
+    banner; estimator catalogue + strategy toggle (`surrogate` / `eoa` / `single`) with
+    `surrogate_itrs` / `max_generations`; FHE parameter card (`n_bits`, `p_error` /
+    `global_p_error` mutually exclusive, `rounding_threshold_bits` for adapter terminals,
+    `max_depth` / `n_estimators` bounds wired to the terminal's full wrapper parameter names),
+    budgets (`max_bit_width`, `max_estimated_latency_ms`), CV locked to `simulate`; Results
+    with Recharts Pareto frontier (score vs bit-width/latency) and top-pipelines table
+    (CV simulated score, refit clear/simulated/Δ, bit-width, overflow/failures) plus working
+    Tune and Promote-to-Bundle actions. Backend: `ExperimentRequest.strategy/max_generations/
+    surrogate_itrs`, `FHESurrogateSearch.fhe_trials_` per-candidate telemetry observer, EOA via
+    `FHEAML` structure screen + FHE rescore, `candidates` on the leaderboard route, fixed the
+    bare `max_depth` search-parameter bug. Measured: 372 fast-tier tests (+5), build/lint clean,
+    live single + EOA runs, Promote compile submission. Design + numbers: `docs/webui-design.md` P2.
   * **P1 — complete (P1.1–P1.4).** Dashboard (KPI cards, getting-started checklist, serving
     aliases, recent compilation jobs), Datasets (drag-drop upload with 413 handling, preview,
     target/ignored columns, PII scan, label encoding into a new partition), Data Preprocessing

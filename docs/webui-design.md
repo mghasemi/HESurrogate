@@ -287,3 +287,95 @@ runtime.
   first `max_scan_rows` rows.
 - Fingerprints shown are the partition `sha256` digest; the old `fingerprint` key is read as a
   fallback for older records.
+
+## P2 — FHE-aware Experiments
+
+### Why
+
+The Experiments page is where a user turns data into a ranked candidate. P2 exposes the
+FHE-specific decisions (estimator allow-list, search strategy, `n_bits`/error/rounding/tree
+bounds, circuit budgets) and renders the ranking with the numbers the plan requires: clear
+vs simulated score, delta, bit-width and overflow counts. Every score in this phase is a
+**simulated** circuit score (`fhe="simulate"`) or an explicitly labelled plaintext screen;
+no encrypted execution is claimed.
+
+### Decisions
+
+- **API schema extended with real strategy fields.** `ExperimentRequest` gained
+  `strategy ∈ {surrogate, eoa, single}`, `max_generations` and `surrogate_itrs`.
+  - `surrogate` (default): `FHESurrogateSearch` over the FHE parameter space (existing path),
+    with `surrogate_itrs` overriding `max_iter`.
+  - `single`: collapses `n_bits`, `max_depth`, `n_estimators` to their upper bounds and runs
+    one CV-scored, refitted candidate, so the result shape is identical.
+  - `eoa`: `FHEAML` evolutionary structure search (plaintext CV screen, as `FHEAML` documents)
+    followed by a `to_split_pipeline` conversion, compile and `fhe="simulate"` rescore of the
+    winner. `num_parents` is bounded by the admissible population (one transformer + terminal).
+    EOA rows carry `stage="structure_screen"` vs `"fhe_rescore"` and the leaderboard note says
+    the screen was plaintext.
+  - `p_error` + `global_p_error` together are refused (Concrete refuses the pair); unknown
+    strategies fail with 422.
+- **Per-candidate telemetry without guessing.** `FHESurrogateSearch.fit` attaches an internal
+  callback for the duration of the fit; `SurrogateRandomCV` notifies it right after a
+  candidate's folds are scored, so the observer drains the new `FHEObjective.trial_log`
+  entries and aggregates them per candidate (`fhe_trials_`). `cv_score` is only reported when
+  every fold was admissible; rejected folds are reported as overflow / compile-failure /
+  violation counts. The audit block exposes `candidate_trials` and the leaderboard route
+  returns `candidates` (one row per trial, `is_best` on the refit winner).
+- **Fixed a measured `max_depth` / `n_estimators` wiring bug.** The old `run_search` sent a bare
+  `"max_depth"` key to the search, which `FHESurrogateSearch` rejects (`Unknown search
+  parameter 'max_depth' for FHEScoringPipeline`; measured). The search now discovers the
+  terminal's full `pipeline__…__max_depth` / `__n_estimators` parameter names via
+  `get_params(deep=True)` and searches those; `DecisionTreeClassifier` now really samples the
+  `fhe_search_space.max_depth` bounds.
+- **Pareto and ranking in the UI.** Recharts scatter plots simulated CV score against max
+  integer bit-width or the simulated latency proxy (switchable); Pareto-optimal points are
+  computed client-side (maximise score, minimise cost). The table shows the
+  `Client preprocessor | FHE estimator` summary, CV simulated score, clear/simulated/Δ on the
+  refitted best row, max bit-width, overflow/rejected-fold counts and violations.
+- **Tune / Promote to Bundle are real actions.** Tune prefills the form with the candidate's
+  sampled bit-width, error rate, depth/trees and switches to the single-pipeline strategy.
+  Promote to Bundle submits `POST /api/bundles/{task}/{version}/compile` with the candidate's
+  fixed FHE parameters (auto `ui-<job>-t<trial>-…` version) and shows the compile job id.
+- **P2.1 advisory banner** renders `messages` and `fhe` from `GET /api/datasets/{task}/preflight`
+  above the form with the `blocking: false` badge; submission is never disabled by it.
+- **Hidden-tab polling fix (measured).** Job polling stalls when the browser tab is hidden
+  unless `refetchIntervalInBackground: true` is set — the UI showed `running` for a job that
+  had completed in 2 s. Set on the Experiments and Feature Analysis job polls.
+- **CV `evaluation_mode` is locked to `simulate`** in the form (shown as a badge); the schema
+  still accepts `clear` for API callers measuring a plaintext baseline.
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| Python fast tier | **372 tests** pass (+5: `test_experiments.py` 4 new, `test_search.py` 1 new) |
+| `ruff check .` | clean |
+| `npm run test` | 5 files, 48 tests pass |
+| `npm run build` | passes; `Experiments` chunk 443.32 kB (125.47 kB gzip) — Recharts is bundled in the page chunk; shared JS 323.43 kB |
+| `npm run lint` | exit 0 (existing warnings only) |
+| Live preflight (task `demo-p2`, outlier `f0=500`) | banner shows `small_effective_sample`, `skewed_features`, `extreme_outliers_vs_quantisation` and `no_calibration_partition`, badge `advisory · blocking: false`; 0 error notes |
+| Live single-pipeline run via UI | job completed in 2.0 s; candidate `n_bits=4`, CV simulated 0.8333, refit clear 0.7167 / simulated 0.7167, Δ 0, max bit-width 8, 0 overflow; chart rendered (3 Recharts SVG surfaces) |
+| Live Promote to Bundle | compile job submitted (`POST /api/bundles/.../compile`, version `ui-e35fc0-t0-b4-…`); no error note |
+| Live Tune | form switched to Optimize Single Pipeline and `n_bits` min=max=4 |
+| Live EOA run via UI | completed; leaderboard `strategy=eoa`; table shows 2 plaintext structure-screen rows plus the FHE-rescored winner (max bit-width 8); 0 error notes |
+
+### Deliberate non-goals for P2
+
+- No calibration/compile modal, bundle inspector or serving-pin UI (P3/P6); Promote to Bundle
+  uses an auto version and a flat submission.
+- No weighted multi-objective scalarisation beyond the existing bit-width/latency budgets.
+- No encrypted execution scores: those belong to the Release gates (P5).
+
+### Honest gaps
+
+- EOA screens structures in plaintext (by design of `FHEAML`); only the winner is FHE-scored,
+  so its Pareto chart has no point (the winner has refit scores, not a CV `cv_score`). The chart
+  says so rather than mixing the two claims.
+- Clear score, simulated refit score and Δ exist only on the refitted best candidate; other
+  candidates show their simulated CV score because the search discards fitted non-winners.
+- EOA ignores `rounding_threshold_bits` in the rescore and searches `n_bits`/depth/trees at
+  structure level; EOA is slower than the surrogate search by construction.
+- `max_depth`/`n_estimators` bounds apply only to terminals that declare those parameters
+  (trees, ensembles); other estimators ignore them.
+- `surrogate_itrs` and `search.max_iter` both exist; the UI sends the same value for both so
+  they cannot disagree, but API callers can send both.

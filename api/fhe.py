@@ -100,6 +100,9 @@ class FHESpec:
     """
 
     estimator: str = "LogisticRegression"
+    strategy: str = "surrogate"
+    max_generations: int = 3
+    surrogate_itrs: int | None = None
     n_bits: tuple[int, int] = (2, 6)
     error_mode: str = "p_error"
     error_rate: float | None = None
@@ -133,6 +136,19 @@ class FHESpec:
                 f"{estimator!r} is not in the FHE estimator catalogue; use one of {sorted(catalog)}"
             )
 
+        # The FHE half stays separate from plaintext client preprocessing; strategy and
+        # effort are validated before any dataset or job work happens.
+        strategy = str(payload.get("strategy") or cls.strategy)
+        if strategy not in ("surrogate", "eoa", "single"):
+            raise FHEInputError("strategy must be one of 'surrogate', 'eoa', 'single'")
+        max_generations = int(payload.get("max_generations", cls.max_generations))
+        if not 1 <= max_generations <= 50:
+            raise FHEInputError("max_generations must be in [1, 50]")
+        surrogate_itrs_raw = payload.get("surrogate_itrs")
+        surrogate_itrs = None if surrogate_itrs_raw is None else int(surrogate_itrs_raw)
+        if surrogate_itrs is not None and not 1 <= surrogate_itrs <= 50:
+            raise FHEInputError("surrogate_itrs must be in [1, 50] or null")
+
         space = payload.get("fhe_search_space") or {}
         low, high = LIMITS["n_bits"]
         n_bits_min = int(space.get("n_bits_min", cls.n_bits[0]))
@@ -143,6 +159,10 @@ class FHESpec:
         error_mode = str(space.get("error_mode") or cls.error_mode)
         if error_mode not in ("p_error", "global_p_error"):
             raise FHEInputError("error_mode must be 'p_error' or 'global_p_error'")
+        if space.get("p_error") is not None and space.get("global_p_error") is not None:
+            raise FHEInputError(
+                "send only one of p_error or global_p_error — Concrete refuses the pair"
+            )
         fixed = space.get("p_error", space.get("global_p_error"))
         error_rate = None if fixed is None else float(fixed)
         if error_rate is not None:
@@ -209,6 +229,9 @@ class FHESpec:
         steps = payload.get("client_steps") or list(cls.client_steps)
         return cls(
             estimator=estimator,
+            strategy=strategy,
+            max_generations=max_generations,
+            surrogate_itrs=surrogate_itrs,
             n_bits=(n_bits_min, n_bits_max),
             error_mode=error_mode,
             error_rate=error_rate,
@@ -456,30 +479,59 @@ def run_search(
         FHEInputError: When the dataset cannot be searched.
         RuntimeError: When every candidate failed (the row says which, and why).
     """
-    from SKSurrogate.structsearch import Integer
+    from SKSurrogate.structsearch import Integer, Real
 
     from . import control
 
     X, y, features, metadata = load_task_data(task_name, partition)
     pipeline = build_pipeline(spec)
+    if spec.strategy == "eoa":
+        return jsonable(
+            _run_eoa(task_name, spec, pipeline, X, y, features, metadata, checkpoint_dir)
+        )
     wrapper = FHEScoringPipeline(pipeline, simulate=spec.evaluation_mode == "simulate")
-    params: dict[str, Any] = {"fhe_n_bits": Integer(*spec.n_bits)}
+
+    n_bits_range = spec.n_bits
+    depth_range = spec.max_depth
+    trees_range = spec.n_estimators
+    max_iter = spec.max_iter
+    min_evals = spec.min_evals
+    if spec.strategy == "single":
+        # One fixed pipeline: collapse every sampled range to its upper bound and run a
+        # single-candidate search (CV-scored and refitted) so the row shape is identical.
+        n_bits_range = (spec.n_bits[1], spec.n_bits[1])
+        depth_range = (spec.max_depth[1], spec.max_depth[1])
+        trees_range = (spec.n_estimators[1], spec.n_estimators[1])
+        max_iter = 1
+        min_evals = 1
+    elif spec.surrogate_itrs is not None:
+        max_iter = spec.surrogate_itrs
+
+    params: dict[str, Any] = {"fhe_n_bits": Integer(*n_bits_range)}
     if spec.error_rate is not None:
         params["fhe_error_mode"] = spec.error_mode
-        from SKSurrogate.structsearch import Real
-
         params["fhe_error_rate"] = Real(spec.error_rate, spec.error_rate)
-    if spec.model_params.get("max_depth") is not None:
-        params["max_depth"] = Integer(*spec.max_depth)
-    if spec.model_params.get("n_estimators") is not None:
-        params["n_estimators"] = Integer(*spec.n_estimators)
+    # Tree bounds are only searchable when the wrapped terminal declares them; the
+    # wrapper's get_params names carry the full ``pipeline__<step>__<param>`` path.
+    declared = set(wrapper.get_params(deep=True))
+    depth_key = next(
+        (key for key in declared if key == "max_depth" or key.endswith("__max_depth")), None
+    )
+    trees_key = next(
+        (key for key in declared if key == "n_estimators" or key.endswith("__n_estimators")),
+        None,
+    )
+    if depth_key is not None:
+        params[depth_key] = Integer(*depth_range)
+    if trees_key is not None:
+        params[trees_key] = Integer(*trees_range)
 
     search = FHESurrogateSearch(
         estimator=wrapper,
         params=params,
         space=spec.space(),
-        max_iter=spec.max_iter,
-        min_evals=spec.min_evals,
+        max_iter=max_iter,
+        min_evals=min_evals,
         cv=spec.cv,
         max_bit_width=spec.max_bit_width,
         max_latency_ms=spec.max_latency_ms,
@@ -506,40 +558,325 @@ def run_search(
     audit = search.to_audit_dict()
     fhe_audit = audit.get("fhe") or {}
     n_bits = getattr(fitted.fhe_estimator, "n_bits", None)
+    leaderboard = {
+        "estimator": spec.estimator,
+        "strategy": spec.strategy,
+        "task": task_kind,
+        "n_bits": jsonable(n_bits),
+        "p_error": spec.error_rate,
+        "error_mode": spec.error_mode,
+        "rounding_threshold_bits": spec.rounding_bits,
+        "max_integer_bit_width": profile.get("max_integer_bit_width"),
+        "programmable_bootstrap_count": profile.get("programmable_bootstrap_count"),
+        "accuracy_clear": clear,
+        "accuracy_simulated": simulated,
+        "clear_vs_simulated_delta": None if simulated is None else simulated - clear,
+        "label_agreement": agreement,
+        "mode": mode,
+        "cv_folds": spec.cv,
+        "budget_violations": (fhe_audit.get("objective") or {}).get("violations"),
+        "overflow_failures": (fhe_audit.get("trials") or {}).get("failed"),
+        "trials": {
+            "n": (fhe_audit.get("trials") or {}).get("n"),
+            "penalised": (fhe_audit.get("trials") or {}).get("penalised"),
+            "pruned": (fhe_audit.get("trials") or {}).get("pruned"),
+            "invalid": (fhe_audit.get("trials") or {}).get("invalid"),
+        },
+    }
+    candidates = _candidate_rows(search, spec, leaderboard)
     row = {
         "experiment_id": uuid.uuid4().hex,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "task_name": task_name,
         "spec": spec.to_dict(),
         "dataset": metadata,
-        "leaderboard": {
-            "estimator": spec.estimator,
-            "task": task_kind,
-            "n_bits": jsonable(n_bits),
-            "p_error": spec.error_rate,
-            "error_mode": spec.error_mode,
-            "rounding_threshold_bits": spec.rounding_bits,
-            "max_integer_bit_width": profile.get("max_integer_bit_width"),
-            "programmable_bootstrap_count": profile.get("programmable_bootstrap_count"),
-            "accuracy_clear": clear,
-            "accuracy_simulated": simulated,
-            "clear_vs_simulated_delta": None if simulated is None else simulated - clear,
-            "label_agreement": agreement,
-            "mode": mode,
-            "cv_folds": spec.cv,
-            "budget_violations": (fhe_audit.get("objective") or {}).get("violations"),
-            "overflow_failures": (fhe_audit.get("trials") or {}).get("failed"),
-            "trials": {
-                "n": (fhe_audit.get("trials") or {}).get("n"),
-                "penalised": (fhe_audit.get("trials") or {}).get("penalised"),
-                "pruned": (fhe_audit.get("trials") or {}).get("pruned"),
-                "invalid": (fhe_audit.get("trials") or {}).get("invalid"),
-            },
-        },
+        "leaderboard": leaderboard,
+        "candidates": candidates,
         "audit": {"fhe": fhe_audit},
         "features": features,
     }
     return jsonable(row)
+
+
+def _candidate_rows(
+    search: Any, spec: FHESpec, leaderboard: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """One row per evaluated candidate: sampled FHE params, CV score and circuit telemetry.
+
+    The per-trial aggregates come from ``FHESurrogateSearch.fhe_trials_`` (paired with the
+    objective's fold ledger by the search's own observer). Only the refitted winner has
+    clear-vs-simulated numbers; other candidates carry their simulated CV score and fold
+    circuit counters, which is what the Pareto view plots.
+    """
+    rows: list[dict[str, Any]] = []
+    for entry in getattr(search, "fhe_trials_", []) or []:
+        params = entry.get("params") or {}
+        bits = params.get("fhe_n_bits")
+        depth = next(
+            (
+                value
+                for key, value in params.items()
+                if key.endswith("max_depth") or key == "max_depth"
+            ),
+            None,
+        )
+        trees = next(
+            (
+                value
+                for key, value in params.items()
+                if key.endswith("n_estimators") or key == "n_estimators"
+            ),
+            None,
+        )
+        summary = " -> ".join(spec.client_steps) + f" | {spec.estimator}"
+        if bits is not None:
+            summary += f" (n_bits={bits})"
+        rows.append(
+            {
+                "trial": entry.get("trial"),
+                "status": entry.get("status"),
+                "params": params,
+                "n_bits": bits,
+                "max_depth": depth,
+                "n_estimators": trees,
+                "evaluation_mode": spec.evaluation_mode,
+                "cv_score": entry.get("cv_score"),
+                "folds_scored": entry.get("folds_scored"),
+                "folds_admissible": entry.get("folds_admissible"),
+                "folds_rejected": entry.get("folds_rejected"),
+                "max_integer_bit_width": entry.get("max_integer_bit_width"),
+                "programmable_bootstrap_count": entry.get("programmable_bootstrap_count"),
+                "latency_ms_proxy": entry.get("latency_ms_proxy"),
+                "overflow_count": entry.get("overflow_count"),
+                "compile_failure_count": entry.get("compile_failure_count"),
+                "violation_count": entry.get("violation_count"),
+                "violations": entry.get("violations") or [],
+                "penalised": bool(entry.get("penalised")),
+                "pipeline_summary": summary,
+                "clear_score": None,
+                "simulated_refit_score": None,
+                "clear_vs_simulated_delta": None,
+                "is_best": False,
+                "error": entry.get("error"),
+            }
+        )
+    scored = [row for row in rows if row.get("cv_score") is not None]
+    if scored:
+        best_row = max(scored, key=lambda row: float(row["cv_score"]))
+        best_row["is_best"] = True
+        best_row["clear_score"] = leaderboard.get("accuracy_clear")
+        best_row["simulated_refit_score"] = leaderboard.get("accuracy_simulated")
+        best_row["clear_vs_simulated_delta"] = leaderboard.get("clear_vs_simulated_delta")
+        if leaderboard.get("max_integer_bit_width") is not None:
+            best_row["max_integer_bit_width"] = leaderboard.get("max_integer_bit_width")
+        if leaderboard.get("programmable_bootstrap_count") is not None:
+            best_row["programmable_bootstrap_count"] = leaderboard.get(
+                "programmable_bootstrap_count"
+            )
+    return rows
+
+
+def _run_eoa(
+    task_name: str,
+    spec: FHESpec,
+    pipeline: Any,
+    X: Any,
+    y: Any,
+    features: list[str],
+    metadata: dict[str, Any],
+    checkpoint_dir: str | None,
+) -> dict[str, Any]:
+    """EVOLUTIONARY structure search (``FHEAML``) with an FHE rescore of the winner.
+
+    The evolutionary screen evaluates pipeline *structures* with plaintext scores (that is
+    what ``AML`` does); the retained winner is converted to a ``SplitFHEPipeline``, compiled
+    and scored with ``fhe='simulate'``. Every candidate row says which score it carries.
+    """
+    import tempfile
+
+    from SKSurrogate.structsearch import Integer
+
+    from hesurrogate.core.search import FHEAML, fhe_ml_config, to_split_pipeline
+
+    transformer_paths = {
+        "StandardScaler": "sklearn.preprocessing.StandardScaler",
+        "MinMaxScaler": "sklearn.preprocessing.MinMaxScaler",
+    }
+    transformers = {
+        transformer_paths[name]: {}
+        for name in spec.client_steps
+        if name in transformer_paths
+    }
+    terminal = pipeline.fhe_estimator
+    terminal_params = terminal.get_params(deep=False)
+    estimator_params: dict[str, Any] = {"n_bits": Integer(*spec.n_bits)}
+    if "max_depth" in terminal_params:
+        estimator_params["max_depth"] = Integer(*spec.max_depth)
+    if "n_estimators" in terminal_params:
+        estimator_params["n_estimators"] = Integer(*spec.n_estimators)
+    config = fhe_ml_config(
+        [spec.estimator],
+        transformers=transformers,
+        params={spec.estimator: estimator_params},
+    )
+    max_evals = spec.surrogate_itrs if spec.surrogate_itrs is not None else spec.max_iter
+    checkpoint = checkpoint_dir or tempfile.mkdtemp(prefix="hesurrogate-eoa-")
+    if not checkpoint.endswith(("/", "\\")):
+        checkpoint = checkpoint + "/"
+    info = get_catalog().get(spec.estimator)
+    scoring = (
+        "neg_root_mean_squared_error"
+        if info is not None and set(info.tasks) == {"regression"}
+        else "accuracy"
+    )
+    aml = FHEAML(
+        config=config,
+        length=2 if transformers else 1,
+        scoring=scoring,
+        cv=spec.cv,
+        random_state=spec.random_state,
+        verbose=0,
+        n_jobs=1,
+        max_evals=max_evals,
+        min_random_evals=min(2, max_evals),
+        check_point=checkpoint,
+    )
+    aml.fit(
+        X,
+        y,
+        strategy="eoa",
+        max_generations=spec.max_generations,
+        # The admissible population is at most one transformer + the terminal estimator;
+        # EOA refuses num_parents larger than the population.
+        num_parents=2 if transformers else 1,
+    )
+    fitted = to_split_pipeline(aml.best_estimator_, X)
+    if spec.evaluation_mode == "simulate" and not fitted.is_compiled:
+        fitted.compile(X)
+    clear, simulated, agreement, mode, task_kind = _score(
+        fitted, X, y, simulate=spec.evaluation_mode == "simulate"
+    )
+    profile = circuit_profile(fitted)
+    n_bits = getattr(fitted.fhe_estimator, "n_bits", None)
+
+    rows: list[dict[str, Any]] = []
+    for index, item in enumerate(getattr(aml, "evaluation_history_", []) or []):
+        sequence = item.get("pipeline") or []
+        plaintext_score = None if item.get("score") is None else -float(item["score"])
+        summary = " -> ".join(str(step).rsplit(".", 1)[-1] for step in sequence)
+        rows.append(
+            {
+                "trial": index,
+                "status": "complete" if plaintext_score is not None else "failed",
+                "stage": "structure_screen",
+                "params": {"fhe_estimator": summary.rsplit(" -> ", 1)[-1]},
+                "n_bits": None,
+                "max_depth": None,
+                "n_estimators": None,
+                "evaluation_mode": "plaintext",
+                "cv_score": plaintext_score,
+                "folds_scored": None,
+                "folds_admissible": None,
+                "folds_rejected": None,
+                "max_integer_bit_width": None,
+                "programmable_bootstrap_count": None,
+                "latency_ms_proxy": None,
+                "overflow_count": 0,
+                "compile_failure_count": 0,
+                "violation_count": 0,
+                "violations": [],
+                "penalised": False,
+                "pipeline_summary": summary,
+                "clear_score": plaintext_score,
+                "simulated_refit_score": None,
+                "clear_vs_simulated_delta": None,
+                "is_best": False,
+                "error": "; ".join(str(e) for e in (item.get("errors") or [])) or None,
+            }
+        )
+    winner_summary = " -> ".join(spec.client_steps) + f" | {spec.estimator}"
+    if n_bits is not None:
+        winner_summary += f" (n_bits={n_bits})"
+    rows.append(
+        {
+            "trial": "winner",
+            "status": "complete",
+            "stage": "fhe_rescore",
+            "params": {"fhe_n_bits": jsonable(n_bits)},
+            "n_bits": jsonable(n_bits),
+            "max_depth": None,
+            "n_estimators": None,
+            "evaluation_mode": spec.evaluation_mode,
+            "cv_score": None,
+            "folds_scored": None,
+            "folds_admissible": None,
+            "folds_rejected": None,
+            "max_integer_bit_width": profile.get("max_integer_bit_width"),
+            "programmable_bootstrap_count": profile.get("programmable_bootstrap_count"),
+            "latency_ms_proxy": None,
+            "overflow_count": 0,
+            "compile_failure_count": 0,
+            "violation_count": 0,
+            "violations": [],
+            "penalised": False,
+            "pipeline_summary": winner_summary,
+            "clear_score": clear,
+            "simulated_refit_score": simulated,
+            "clear_vs_simulated_delta": None if simulated is None else simulated - clear,
+            "is_best": True,
+            "error": None,
+        }
+    )
+    leaderboard = {
+        "estimator": spec.estimator,
+        "strategy": "eoa",
+        "task": task_kind,
+        "n_bits": jsonable(n_bits),
+        "p_error": spec.error_rate,
+        "error_mode": spec.error_mode,
+        "rounding_threshold_bits": spec.rounding_bits,
+        "max_integer_bit_width": profile.get("max_integer_bit_width"),
+        "programmable_bootstrap_count": profile.get("programmable_bootstrap_count"),
+        "accuracy_clear": clear,
+        "accuracy_simulated": simulated,
+        "clear_vs_simulated_delta": None if simulated is None else simulated - clear,
+        "label_agreement": agreement,
+        "mode": mode,
+        "cv_folds": spec.cv,
+        "budget_violations": None,
+        "overflow_failures": None,
+        "trials": {
+            "n": len(rows),
+            "structure_evals": len(rows) - 1,
+            "penalised": 0,
+            "pruned": 0,
+            "invalid": sum(1 for row in rows if row["status"] == "failed"),
+        },
+        "note": (
+            "EOA screened pipeline structures with plaintext CV scores (FHEAML); the "
+            "winner was compiled and rescored with fhe='simulate'."
+        ),
+    }
+    audit = aml.to_audit_dict()
+    audit["fhe"] = {
+        "strategy": "eoa",
+        "structure_scores": "plaintext",
+        "winner_rescore": mode,
+        "structure_evals": len(rows) - 1,
+        "winner_profile": profile,
+        "aml_audit": audit.get("fhe"),
+    }
+    return {
+        "experiment_id": uuid.uuid4().hex,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "task_name": task_name,
+        "spec": spec.to_dict(),
+        "dataset": metadata,
+        "leaderboard": leaderboard,
+        "candidates": rows,
+        "audit": {"fhe": audit["fhe"]},
+        "features": features,
+    }
 
 
 # ------------------------------------------------------------------- compilation

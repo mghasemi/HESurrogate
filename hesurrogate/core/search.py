@@ -226,9 +226,43 @@ class FHESurrogateSearch(SurrogateRandomCV):
 
     # ------------------------------------------------------------------- search
     def fit(self, X, y=None, **fit_params):
-        """Merge the FHE space and budgets, then run the SKSurrogate search."""
+        """Merge the FHE space and budgets, then run the SKSurrogate search.
+
+        A per-trial observer is attached to the callback list for the duration of the fit:
+        ``SurrogateRandomCV`` notifies callbacks immediately after every candidate's folds
+        are scored, which is the only point where the candidate record and the objective's
+        fold ledger can be paired without guessing. The observer drains the new fold
+        reports into :attr:`fhe_trials_`, one aggregated record per candidate.
+        """
         self._prepare_fhe_search()
-        return super().fit(X, y, **fit_params)
+        self.fhe_trials_ = []
+        self._fhe_trial_cursor_ = 0
+        original = self.callbacks
+        if original is None:
+            wrapped = [self._record_fhe_trial]
+        elif callable(original):
+            wrapped = [original, self._record_fhe_trial]
+        else:
+            wrapped = [*original, self._record_fhe_trial]
+        self.callbacks = wrapped
+        try:
+            return super().fit(X, y, **fit_params)
+        finally:
+            self.callbacks = original
+
+    def _record_fhe_trial(self, event: dict[str, Any]) -> None:
+        """Aggregate the objective's fold reports for one finished candidate trial."""
+        logs = getattr(self, "fhe_trials_", None)
+        if logs is None:
+            return
+        objective = getattr(self, "objective_", None)
+        trial_log = getattr(objective, "trial_log", None) if objective is not None else None
+        reports: list[dict[str, Any]] = []
+        if isinstance(trial_log, list):
+            start = int(getattr(self, "_fhe_trial_cursor_", 0))
+            reports = list(trial_log[start:])
+            self._fhe_trial_cursor_ = len(trial_log)
+        logs.append(_aggregate_fhe_trial(event, reports))
 
     def _prepare_fhe_search(self) -> None:
         """Build the merged rules and the objective. Idempotent across refits."""
@@ -344,6 +378,7 @@ class FHESurrogateSearch(SurrogateRandomCV):
                 "penalty": penalty,
             },
             "per_trial": trials,
+            "candidate_trials": list(getattr(self, "fhe_trials_", []) or []),
             "notes": [
                 "per-trial circuit metrics are only collected when n_jobs=1; the search "
                 "runs in worker processes otherwise and returns scores, not estimator state",
@@ -390,6 +425,93 @@ class FHESurrogateSearch(SurrogateRandomCV):
         if not callable(delta):
             return None
         return delta(X, y)
+
+
+def _aggregate_fhe_trial(event: dict[str, Any], reports: list[dict[str, Any]]) -> dict[str, Any]:
+    """One candidate trial: sampled params + aggregated per-fold circuit telemetry.
+
+    ``event`` is the ``SurrogateRandomCV`` trial record; ``reports`` are the
+    ``FHEObjective`` fold reports appended while that candidate was scored. ``cv_score``
+    only carries a number when every scored fold was admissible — a partially rejected
+    candidate is reported with its violation counts instead of a half-fold average.
+    """
+    params = event.get("params") or {}
+    fhe_params = {
+        str(key): _json_scalar(value)
+        for key, value in params.items()
+        if isinstance(key, str)
+        and (
+            key.startswith(FHE_PARAM_PREFIX)
+            or key in {"max_depth", "n_estimators"}
+            or key.endswith(("__max_depth", "__n_estimators"))
+        )
+    }
+    admissible = [
+        report
+        for report in reports
+        if report.get("outcome") == "scored" and report.get("metric_value") is not None
+    ]
+    rejected = [report for report in reports if report.get("violations")]
+    scores = [float(report["metric_value"]) for report in admissible]
+    bits = [
+        int(report["max_integer_bit_width"])
+        for report in reports
+        if report.get("max_integer_bit_width") is not None
+    ]
+    pbs = [
+        int(report["programmable_bootstrap_count"])
+        for report in reports
+        if report.get("programmable_bootstrap_count") is not None
+    ]
+    latency = [
+        float(report["latency_ms_proxy"])
+        for report in reports
+        if report.get("latency_ms_proxy") is not None
+    ]
+    violations: list[str] = []
+    for report in rejected:
+        for problem in report.get("violations") or []:
+            text = str(problem)
+            if text not in violations:
+                violations.append(text)
+    all_admissible = bool(reports) and len(admissible) == len(reports)
+    return {
+        "trial": event.get("trial"),
+        "status": event.get("status"),
+        "error": event.get("error"),
+        "params": fhe_params,
+        "during_samples": bool(event.get("duration") is not None),
+        "folds_scored": len(reports),
+        "folds_admissible": len(admissible),
+        "folds_rejected": len(reports) - len(admissible),
+        "cv_score": float(sum(scores) / len(scores)) if (all_admissible and scores) else None,
+        "penalised": bool(reports) and not all_admissible,
+        "max_integer_bit_width": max(bits) if bits else None,
+        "programmable_bootstrap_count": max(pbs) if pbs else None,
+        "latency_ms_proxy": float(sum(latency) / len(latency)) if latency else None,
+        "overflow_count": sum(
+            1
+            for report in reports
+            if any(str(item).startswith("bit_width") for item in (report.get("violations") or []))
+        ),
+        "compile_failure_count": sum(
+            1
+            for report in reports
+            if any(
+                str(item).startswith("compile_failed")
+                for item in (report.get("violations") or [])
+            )
+        ),
+        "violation_count": len(rejected),
+        "violations": violations,
+        "fhe_modes": sorted(
+            {
+                str(report.get("fhe_mode"))
+                for report in reports
+                if report.get("fhe_mode") is not None
+            }
+        ),
+    }
 
 
 def _declared_fhe_parameters(estimator: Any) -> set[str]:

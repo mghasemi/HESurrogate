@@ -133,6 +133,8 @@ export default function FeatureAnalysis() {
       const data = query.state.data as JobRecord | undefined;
       return data && TERMINAL.has(data.status) ? false : 1500;
     },
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: false,
   });
   const job = jobQ.data;
   const result = (job?.result as SensitivityResult | null) ?? null;

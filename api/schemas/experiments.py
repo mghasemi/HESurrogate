@@ -8,7 +8,7 @@ scores; ``clear`` exists to measure the plaintext baseline, not as an equivalent
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -49,6 +49,15 @@ class ExperimentRequest(BaseModel):
     """A complete experiment request."""
 
     estimator: str = "LogisticRegression"
+    #: How the candidate(s) are searched: ``surrogate`` (FHESurrogateSearch over the FHE
+    #: space), ``eoa`` (FHEAML evolutionary structure search, plaintext screen + FHE rescore
+    #: of the winner), or ``single`` (one fixed pipeline at ``n_bits_max``, no search).
+    strategy: Literal["surrogate", "eoa", "single"] = "surrogate"
+    #: EOA generations (``strategy='eoa'`` only).
+    max_generations: int = Field(default=3, ge=1, le=50)
+    #: Iterations of the surrogate search: candidate evaluations for ``surrogate`` and
+    #: AML ``max_evals`` for ``eoa``. ``None`` keeps ``search.max_iter``.
+    surrogate_itrs: int | None = Field(default=None, ge=1, le=50)
     fhe_search_space: FHESearchSpace = Field(default_factory=FHESearchSpace)
     fhe_budget: FHEBudget = Field(default_factory=FHEBudget)
     search: SearchEffort = Field(default_factory=SearchEffort)

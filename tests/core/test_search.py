@@ -255,3 +255,33 @@ def test_fhe_aml_forwards_callbacks_and_converts_retained_models():
     assert block["scores_are"] == "plaintext"
     assert block["fhe_estimators"] == ["LogisticRegression"]
     assert block["split_pipeline_models"] == len(pipelines)
+
+
+def test_search_records_per_trial_fhe_telemetry_without_dropping_callbacks(tmp_path):
+    X, y = _blobs()
+    events: list[dict] = []
+    search = FHESurrogateSearch(
+        estimator=_wrapper(),
+        max_iter=2,
+        min_evals=1,
+        cv=2,
+        random_state=0,
+        checkpoint_dir=str(tmp_path),
+        callbacks=[events.append],
+    )
+    search.fit(X, y)
+
+    assert events, "the caller callback must still fire"
+    trials = search.fhe_trials_
+    assert len(trials) == len(search.evaluation_history_)
+    for trial in trials:
+        assert trial["folds_scored"] == 2
+        assert trial["status"] == "complete"
+        assert 0.0 <= trial["cv_score"] <= 1.0
+        assert trial["max_integer_bit_width"] >= 1
+        assert "fhe_n_bits" in trial["params"]
+    json.dumps(trials)
+    block = search.to_audit_dict()["fhe"]
+    assert len(block["candidate_trials"]) == len(trials)
+    # The original callback list is restored after fit.
+    assert search.callbacks == [events.append]
