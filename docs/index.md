@@ -14,6 +14,8 @@ on an encrypted server without the server ever seeing the features.
 :maxdepth: 2
 
 architecture
+deployment
+migration-from-sksurrogate
 notebooks
 phase1-3-design
 phase2-design

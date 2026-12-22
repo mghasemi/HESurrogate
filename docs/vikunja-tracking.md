@@ -79,21 +79,27 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | P7.1 (MLIR summary, Rust crate scaffold, manifest digests) | done |
 | P7.2 (TFHE-rs radix format) | **open — blocked upstream** (concrete-python 2.10.0 cannot import/execute a radix ciphertext; Concrete scopes the feature to v2.11+) |
 | P7 | open — 1 of 2 subtasks done |
-| P8 | not started |
+| P8.1 (three executed example notebooks) | done |
+| P8.2 (benchmark suite across linear/tree/XGBoost/QAT) | done |
+| P8.3 (deployment + migration guides) | done, hosting still open (Read the Docs or gh-pages needs an account decision) |
+| P8 | open — 3 of 3 subtasks done, hosting outstanding |
 
 Documentation is now a gate, not a release chore: `docs/` is a Sphinx + MyST site
 (`docs/conf.py`, `.readthedocs.yaml`, `requirements-docs.txt`) with per-module autosummary
-API pages generated from the docstrings. The Phase 8.3 deliverable is therefore partially
-landed early — what remains there is the notebook suite (P8.1), the benchmark suite (P8.2)
-and hosting the built site.
+API pages generated from the docstrings. Phase 8 closed the remaining content — the executed
+notebook suite (`docs/notebooks.md`), the deployment guide and the SKSurrogate migration guide
+— so what is left is hosting the built site (Read the Docs or gh-pages), which needs an
+account decision rather than code.
 
-Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 268 tests, ~120 s;
-the full suite (278, including ten Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
+Test state: `pytest -m "not fhe_compile and not fhe_execute"` → 270 tests, ~120 s;
+the full suite (280, including ten Tier-2 `fhe_compile`/`fhe_execute` tests) passes on
 this host. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
 runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin);
 P6.2b added 32 (hybrid adapter, bundle + leak guards, client loading, simulate gate,
 runtime routes + key policy, and the two-keygen encrypted roundtrip); Phase 7 added 26 plus
-a `fhe_compile` subprocess gate that pins the TFHE-rs abort.
+a `fhe_compile` subprocess gate that pins the TFHE-rs abort; Phase 8 added 2 (QAT
+reproducibility, and a guard that two different seeds still differ), plus three notebooks
+whose acceptance gate is headless execution rather than pytest.
 
 ## Conventions
 

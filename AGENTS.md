@@ -247,7 +247,35 @@ the Docs.
   2048. Bundle save refuses a radix circuit. Design + numbers: `docs/phase7-design.md`.
   **The Rust crate is generated but never compiled**: no Rust toolchain on the host and
   `crates.io` 403 — the manifest and the crate README both say so.
-- **Phase 8: not started.** Four facts worth carrying forward:
+- **Phase 8 — in progress.**
+  * **P8.1 — complete.** `notebooks/01_fhe_tabular_classification.ipynb`,
+    `02_brevitas_qat_surrogate.ipynb`, `03_fhe_explainability_and_fidelity.ipynb`, each
+    executed headlessly (`nbclient`, `allow_errors=False`, 0 errors) and shipped **without**
+    stored outputs; `docs/notebooks.md` + `notebooks/README.md` state what "verified" means.
+    Tooling declared in `requirements-dev.txt` (nbformat/nbclient/ipykernel); `ruff`
+    excludes `notebooks/` because the cells are prose-first and execution is their gate.
+    Two library facts the notebooks exposed are now pinned: the QAT adapter seeds torch
+    **before** constructing the module (`[Fix: …]` commit + two regression tests), and the
+    search resumes `<task_name>.pkl` from the CWD, so a run without `checkpoint_dir` can
+    return in 0.00 s with an unfitted placeholder.
+  * **Measured, worth remembering:** one fitted, approximately-rounded QAT model compiled
+    three times gave simulated accuracies 0.789 / 0.840 / 0.834 (labels matching `clear`:
+    156 / 159 / 162). Compile-time nondeterminism is not confined to encrypted execution —
+    it hits `fhe="simulate"` too, so a one-point CV gap is not a ranking.
+  * **Known gap (recorded, not hidden):** `HEModelBundle` cannot persist the Brevitas adapter
+    — `quantized_module_` holds ctypes and the trained module trips Brevitas 0.10.2's
+    `UpdateStateDictImpl` enum. Notebook 02 prints the three members; a state-dict-based
+    persistence path is the follow-up (P4.4's recompilation hook covers sklearn only).
+  * **P8.2 — complete.** `benchmarks/p8_suite.py` → `p8_suite.json` + `p8_suite.md`
+    (regenerated from the JSON): accuracy (float/clear/simulate), compile, keygen,
+    evaluation-key and ciphertext bytes, and per-row encrypt/evaluate/decrypt latency across
+    linear / tree / XGBoost / QAT on breast-cancer, wine and iris. Failed configurations are
+    recorded as failed rows with the error.
+  * **P8.3 — complete (hosting aside).** `docs/deployment.md` (artifacts, keys, routes,
+    gates, §6.4 exclusions as a table) and `docs/migration-from-sksurrogate.md` (concept map,
+    six-step port, what cannot migrate, four measured surprises). Publishing the built site
+    (Read the Docs or gh-pages) is the only part that needs an account decision.
+- **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
     count came from.
