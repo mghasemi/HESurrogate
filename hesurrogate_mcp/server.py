@@ -1,6 +1,6 @@
 """MCP tools for HESurrogate (Phase 6.3).
 
-Exposes three development-time operations to an MCP client:
+Exposes four development-time operations to an MCP client:
 
 * ``hesurrogate_search`` — run an FHE-aware search and return its leaderboard row;
 * ``hesurrogate_fidelity`` — load a bundle, recompile on this host, and report how far
