@@ -127,6 +127,30 @@ env -u PYTHONPATH ./.venv/bin/python -m pytest -q
 env -u PYTHONPATH ./.venv/bin/jupyter lab        # Phase 8 notebooks
 ```
 
+## Run the control plane
+
+```bash
+uv pip install --python .venv/bin/python -r requirements-api.txt
+env -u PYTHONPATH ./.venv/bin/python -m uvicorn api.main:create_app --factory --port 8000
+# or the whole stack, with a /data volume and readiness healthcheck:
+docker compose -f docker/docker-compose.yml up hesurrogate-api
+```
+
+State lives under one root (`HESURROGATE_API_HOME`, default `./var/hesurrogate-api`):
+`datasets/ jobs/ logs/ bundles/ keys/ registry/ projects/ reports/ checkpoints/ auth/ audit/`.
+The API is a **host application** (`api/`, not packaged in the wheel) with two planes:
+
+* **control plane** — datasets + tiered EDA, FHE-aware search jobs, compilation, bundle
+  inspection, evaluation/explainability, quality gates, architecture-gated registry, research
+  projects. Plaintext search, `fhe="simulate"` scoring.
+* **serving plane** — `client-specs` + stored public evaluation keys + `predict-fhe` over
+  serialized ciphertexts. No route parses a feature row, and the client keeps the secret key.
+
+Authentication is opt-in: unset for a localhost instance, or `HESURROGATE_REQUIRE_AUTH=1`
+with an account / `HESURROGATE_API_KEY` for anything reachable from another machine. Design
+rationale, the measured cost of each step and the honest gaps:
+[`docs/api-design.md`](docs/api-design.md).
+
 ## Dependency tiers
 
 | File | Contents | Who needs it |
