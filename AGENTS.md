@@ -326,6 +326,21 @@ the Docs.
     base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
     `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
     tests pass; build/lint clean.
+  * **P4 — complete (P4.1–P4.2).** `webui/src/pages/Evaluation.tsx`: simulation banner;
+    tabbed metric comparison across bundle versions from manifests (Recharts bar/table);
+    Clear-vs-FHE Fidelity card (float reference vs `fhe="simulate"`, agreement, MAE/RMSE,
+    ECE drift, circuit bit-width/PBS/key switches/complexity, calibration inputset,
+    limitations); paired version comparison (same rows, metrics + circuit cost, decision
+    agreement, Δ); nested CV form + fold-score chart + per-fold table + across-fold 95% CI
+    with the nondeterminism warning. `webui/src/pages/Explain.tsx`: shared version/partition
+    working set; global explanations (`n_repeats`, budgets, PDP/ALE feature lists) with
+    permutation-importance bar chart/table and per-feature PDP/ALE line charts; SALib
+    sensitivity (sobol/morris/delta) chart + generic index table + notes; explainability
+    report generator job (polled) with Markdown/JSON/TeX/ZIP/PDF downloads, limitations and
+    inline `report.md` preview. No backend changes required. Measured: 375 fast-tier tests,
+    48 Vitest, build/lint/ruff clean; live fidelity, compare, nested CV (3×3, 0.75 [CI
+    0.6934, 0.8066], 12 compiles in 10 s), global + Sobol (384 evals) and report job with
+    0 error notes. Design + numbers: `docs/webui-design.md` P4.
   * **P3 — complete (P3.1–P3.3).** Model Bundles page (`webui/src/pages/Bundles.tsx`):
     registered-bundle + compile-job table (alias/state tags, target-architecture badge with
     host mismatch, max bit-width, simulated score, merged `compiling`/`failed` job rows);

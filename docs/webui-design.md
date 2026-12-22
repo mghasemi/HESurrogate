@@ -465,3 +465,88 @@ inspector that shows the split boundary, the artifacts and their checksums, and 
 - The inspector's `report.md` preview is a plain monospace block, not a rendered Markdown view.
 - Download buttons use the browser's download mechanism; the live check verified the endpoint
   digests in tests and the UI rendered without error, not a saved file dialog.
+
+## P4 — Simulation-Backed Evaluation & Explainability
+
+### Why
+
+FHE diagnostics must be attached to the circuit a client would actually call, not to a
+float model that is never deployed. Every number in P4 comes from `fhe="simulate"` (the
+compiled circuit replayed in the Virtual Library), and every response states that the
+circuit was recompiled for the request (`circuit_provenance.recompiled: true`) because a
+compiled `concrete.fhe.Circuit` cannot be pickled across the subprocess hop.
+
+### Decisions
+
+- **Evaluation page (`webui/src/pages/Evaluation.tsx`).** A prominent banner states the
+  simulation boundary verbatim; all four cards inherit it.
+  - *Metric comparison across versions*: tabs over manifest metrics (simulated score, clear
+    score, clear→simulated Δ, max bit-width, PBS count) with a Recharts bar chart and a table
+    labelled "manifest metrics recorded at compile time, not a fresh evaluation".
+  - *Clear-vs-FHE Fidelity*: form (version, partition, `n_bins`) posts
+    `POST /api/evaluation/{task}/{version}/fidelity`; renders agreement / MAE·RMSE·max |Δ|,
+    ECE drift, circuit counters (bit-width, PBS, key switches, complexity), the calibration
+    inputset, the reference representation (`float (unquantised, quantised input features)`),
+    plus the report's own limitations and "not applicable by design" lists. The recompiled
+    provenance warning is shown above the numbers.
+  - *Paired comparison*: version A/B and partition post `POST /api/evaluation/{task}/compare`;
+    table shows both metrics and circuit complexity on the same rows, decision agreement and
+    simulated accuracy Δ, with a collapsible provenance dump.
+  - *Nested CV*: estimator, partition, `outer_splits`, `inner_splits`, `n_bits` bounds,
+    `calibration_fraction`, `random_state`, `scoring` post the synchronous
+    `POST /api/evaluation/{task}/nested-cv`; renders mean/std, an across-fold 95% CI
+    (±1.96·SEM, labelled as a normal approximation because this pin has no repeated-CV
+    endpoint), fold-score line chart, and a per-fold table (best params, per-candidate inner
+    scores, outer score, train/test rows, failed trials). The response's own
+    nondeterminism warning is displayed.
+- **Explain page (`webui/src/pages/Explain.tsx`).** A shared working-set card chooses the
+  bundle version and partition for all cards.
+  - *Global explanations*: form (`n_repeats`, `max_rows`, `grid_resolution`, `bins`, optional
+    PDP/ALE feature lists) posts `POST /api/explain/{task}/{version}/global`; renders a
+    horizontal permutation-importance bar chart + table (mean, std, per-repeat samples),
+    PDP line charts per feature, and ALE line charts per feature with populated-bin counts.
+  - *Sensitivity*: method (`sobol`/`morris`/`delta`), `samples`, `max_rows`, optional features
+    post `.../sensitivity`; renders a bar chart of the first index column, a generic
+    feature×index-column table (whatever keys the method returns: S1/ST/S1_conf/ST_conf …),
+    evaluation count and the estimator notes (including the local δ/`np.trapezoid` note).
+  - *Report generator*: form for title, importance toggle, sensitivity, PDP/ALE features and
+    budgets, `local_rows`, `max_rows`, `pdf` posts `POST /api/reports/{task}/explain` (202),
+    polls `GET /api/reports/{task}/{jobId}` with background polling, and on completion offers
+    `report.md`, `results.json`, `report.tex`, `report.zip` (and `report.pdf` when requested)
+    plus the limitations list and an inline `report.md` preview fetched through the download
+    route. The preview carries the FHE configuration section (n_bits, p_error) and the
+    simulation scope.
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| Python fast tier | **375 tests** pass (P4 added no backend routes; existing evaluation/explain/report tests remain green) |
+| `ruff check .` | clean |
+| `npm run test` | 5 files, 48 tests pass |
+| `npm run build` | passes; `Evaluation` 20.79 kB (6.31 kB gzip), `Explain` 20.36 kB (5.68 kB gzip); Recharts code-split into `BarChart` 45.82 kB and `CartesianChart` 398.50 kB (112.62 kB gzip), shared index 323.64 kB (103.12 kB gzip) |
+| `npm run lint` | exit 0 |
+| Live Evaluation (task `demo-p3`, 2 DecisionTree bundles) | metric chart + table: simulated 1/1, clear 1/1, bit-width 6/6, PBS **113 vs 120**; fidelity on `train`: `recompiled=true`, reference `float (unquantised, quantised input features)`, agreement **100% (0/60)**, ECE drift 0, bit-width 6 / PBS **113**, key switches 113, complexity 5120813054, calibration inputset 60 rows, limitations rendered; paired compare: 60 rows, agreement 100%, Δ 0, PBS 113 vs 120, n_bits `{op_inputs:4, op_leaves:4}`; nested CV DecisionTree 3×3, n_bits 4: mean **0.75**, std 0.05, 95% CI **[0.6934, 0.8066]**, **12 compilations** in **10.0 s**, fold table shows inner scores and rows 40/20 |
+| Live Explain (task `demo-p3`, baseline bundle, `train`) | global: baseline score 1, 60 rows, 4 features, importance x1 0.3433±0.0224, x2 0.2900, x3 0.2033, x0 0; 2 PDP + 2 ALE charts (5 Recharts surfaces total), ALE bins min 3 / max 3; Sobol 64 samples → **384 simulated evaluations**, columns S1/ST/S1_conf/ST_conf (x2 ST 0.7507, x1 ST 0.4692); report job `d5c58e3a…` completed, four download buttons rendered, preview 6305 chars contains `n_bits`, `p_error` and `simulate`; 0 error notes |
+| Display bug caught live | nested `inner_scores` is a **dict** (`candidate label → list of inner-fold scores`), not a list; the fold table now renders per-candidate scores and `n_train`/`n_test` |
+
+### Deliberate non-goals for P4
+
+- No local row-level explanations: the serving runtime excludes them by design (Phase 6
+  policy), and the development endpoints here are global only.
+- No encrypted (`fhe="execute"`) scores; that is the release gate's job (P5).
+- No new backend routes or schema changes: the API already carried the evaluation, explain
+  and report contracts; P4 wires them honestly and exposes the provenance warnings.
+
+### Honest gaps
+
+- Nested CV here is not repeated CV: the interval is computed across outer folds with a
+  normal approximation, and the UI says so. A single run with a fixed `n_bits` range records
+  `n_candidates` from the grid size; this UI exposes `n_bits_min/max` but not a custom
+  `param_grid` editor.
+- Explain diagnostics are synchronous HTTP requests that recompile the bundle per request;
+  the UI shows a pending label/counter but has no cancel button. Expense is dominated by the
+  number of simulated calls, not the model size.
+- The report preview shows the Markdown as plain monospace text, not rendered HTML.
+- PDF download depends on LuaLaTeX in the image; when absent the API returns 404 and the UI
+  surfaces the download error rather than faking a file.
