@@ -17,6 +17,8 @@ Routes (spec §2.1–§2.2)::
     GET    /api/datasets/{task}/{partition}/preprocessing  tiered EDA payload
     POST   /api/datasets/{task}/impute|deduplicate|clip-outliers
     GET    /api/datasets/{task}/{partition}/partition-drift
+    POST   /api/datasets/{task}/compare                    multi-partition cohort EDA
+    POST   /api/datasets/{task}/linkage                    key discovery / exact join
     GET    /api/datasets/{task}/{partition}/eda-report[/{format}]
     GET    /api/datasets/{task}/preflight                  advisory + FHE warnings
 """
@@ -33,8 +35,10 @@ from starlette.responses import Response
 
 from .. import partitions as store
 from .. import preprocessing
+from ..cohort import compare_many, schema_comparison
 from ..deps import finite_or_none, not_found, require_user, task_access, unprocessable
 from ..eda import markdown_report, partition_drift
+from ..linkage import discover_keys, exact_join
 from ..preflight import submit_preflight
 from ..profile import eda_payload, fhe_warnings
 from ..reports import ReportCompilationError, compile_report, eda_latex, source_archive
@@ -95,6 +99,53 @@ class EncodeTargetPayload(BaseModel):
     new_partition: str
     method: Literal["binary", "ordinal"] = "ordinal"
     target: str | None = None
+
+
+class CohortComparePayload(BaseModel):
+    """Request body for a multi-partition plaintext EDA comparison.
+
+    ``datasets`` names partitions of the path task (same-task cohorts only in v1).
+    ``target`` overrides the task's configured target; when omitted the task config is
+    required (a 422 ``no-target`` otherwise).
+    """
+
+    datasets: list[str] = Field(min_length=1)
+    reference: str | None = None
+    features: list[str] | None = None
+    target: str | None = None
+    alpha: float = Field(0.05, gt=0.0, lt=1.0)
+    correction: Literal["bh", "holm", "none"] = "bh"
+    max_rows: int | None = Field(default=5000, gt=0)
+    max_columns: int = Field(50, gt=0)
+    seed: int = 0
+    include_joint: bool = False
+    include_support: bool = False
+    n_permutations: int = Field(200, ge=1)
+    kernel_max_rows: int = Field(300, ge=2)
+    support_max_rows: int = Field(500, ge=2)
+
+
+class CohortLinkagePayload(BaseModel):
+    """Request body for structural key discovery or exact-join diagnostics.
+
+    ``mode="discover"`` returns primary/composite key candidates, inclusion
+    dependencies and renamed-column proposals. ``mode="exact"`` additionally requires
+    ``left_key`` and ``right_key`` (a name or a list of names) and returns the
+    exact-join diagnostics in the ``join`` block.
+    """
+
+    left: str
+    right: str
+    mode: Literal["discover", "exact"] = "discover"
+    columns: list[str] | None = None
+    left_key: str | list[str] | None = None
+    right_key: str | list[str] | None = None
+    target: str | None = None
+    numeric_tolerance: float = Field(0.0, ge=0.0)
+    max_examples: int = Field(5, ge=0)
+    selection_bias_bootstrap: int = Field(50, ge=0)
+    max_bias_columns: int = Field(10, gt=0)
+    seed: int = 0
 
 
 def _frame_or_404(task_name: str, name: str) -> pd.DataFrame:
@@ -473,6 +524,172 @@ def drift(
     except ValueError as error:
         raise unprocessable(str(error), reason="drift-refused") from error
     return {"reference": reference, "partition": partition, "mode": "plaintext", **report}
+
+
+@router.post("/{task_name}/compare")
+def compare_partitions(
+    task_name: str,
+    body: CohortComparePayload,
+) -> dict[str, Any]:
+    """Multi-partition plaintext cohort EDA: schema, marginal, optional joint/support.
+
+    Runs entirely client-side in plaintext — nothing is compiled, encrypted or sent
+    across the FHE boundary. ``datasets`` names partitions of ``task_name`` (same-task
+    cohorts only in v1); the response carries the structural ``schema`` block, the
+    ``marginal`` block (omnibus tests, all pairwise comparisons corrected as one
+    feature×pair family, the K×K summary matrix and consolidated feature rows), and
+    optional ``joint`` / ``support`` blocks when requested.
+    """
+    labels = [str(name) for name in body.datasets]
+    if len(labels) < 2:
+        raise unprocessable(
+            "A cohort comparison needs at least two partitions.",
+            reason="need-multiple-datasets",
+        )
+    duplicates = sorted({name for name in labels if labels.count(name) > 1})
+    if duplicates:
+        raise unprocessable(
+            f"Duplicate dataset names in the comparison: {duplicates}",
+            reason="duplicate-datasets",
+        )
+    frames = {name: _frame_or_404(task_name, name) for name in labels}
+    target = _target_or_refuse(task_name, body.target)
+    if not any(target in frame.columns for frame in frames.values()):
+        raise unprocessable(
+            f"Target {target!r} is not a column of any selected partition.",
+            reason="unknown-target",
+        )
+    ignored = _ignored(task_name)
+    try:
+        schema = schema_comparison(
+            frames,
+            target=target,
+            ignored=ignored,
+            reference=body.reference,
+        )
+        marginal = compare_many(
+            frames,
+            reference=body.reference,
+            features=body.features,
+            target=target,
+            ignored=ignored,
+            max_rows=body.max_rows,
+            max_columns=body.max_columns,
+            seed=body.seed,
+            alpha=body.alpha,
+            correction=body.correction,
+            include_joint=body.include_joint,
+            include_support=body.include_support,
+            n_permutations=body.n_permutations,
+            kernel_max_rows=body.kernel_max_rows,
+            support_max_rows=body.support_max_rows,
+        )
+    except ValueError as error:
+        raise unprocessable(str(error), reason="compare-refused") from error
+
+    response: dict[str, Any] = {
+        "mode": "plaintext",
+        "task_name": task_name,
+        "datasets": marginal["datasets"],
+        "reference": marginal["reference"],
+        "target": marginal["target"],
+        "schema": schema,
+        "overview": schema["overview"],
+        "marginal": {
+            "datasets": marginal["datasets"],
+            "reference": marginal["reference"],
+            "target": marginal["target"],
+            "correction": marginal["correction"],
+            "alpha": marginal["alpha"],
+            "family_size": marginal["family_size"],
+            "omnibus_family_size": marginal["omnibus_family_size"],
+            "thresholds": marginal["thresholds"],
+            "omnibus": marginal["omnibus"],
+            "pairwise": marginal["pairwise"],
+            "features": marginal["features"],
+            "flags": marginal["flags"],
+            "scope": marginal["scope"],
+            "caveats": marginal["caveats"],
+        },
+        "provenance": {
+            "schema": schema["provenance"],
+            "marginal": marginal["provenance"],
+            "mode": "plaintext",
+        },
+    }
+    if body.include_joint:
+        response["joint"] = marginal["joint"]
+    if body.include_support:
+        response["support"] = marginal["support"]
+    return response
+
+
+@router.post("/{task_name}/linkage")
+def linkage_analysis(
+    task_name: str,
+    body: CohortLinkagePayload,
+) -> dict[str, Any]:
+    """Plaintext key discovery and exact-join diagnostics between two partitions.
+
+    ``mode="discover"`` runs :func:`api.linkage.discover_keys` (primary/composite key
+    candidates, inclusion dependencies, renamed-column proposals). ``mode="exact"``
+    additionally requires ``left_key``/``right_key`` and runs
+    :func:`api.linkage.exact_join`, returning its diagnostics in the ``join`` block.
+    Fuzzy/probabilistic record linkage is not available (deferred). Everything runs
+    client-side in plaintext; only aggregate diagnostics and bounded conflict examples
+    are returned.
+    """
+    left_name = str(body.left)
+    right_name = str(body.right)
+    left_frame = _frame_or_404(task_name, left_name)
+    right_frame = _frame_or_404(task_name, right_name)
+    if body.mode == "exact" and (body.left_key is None or body.right_key is None):
+        raise unprocessable(
+            "mode='exact' requires both left_key and right_key.",
+            reason="missing-keys",
+        )
+    resolved_target = (
+        body.target
+        if body.target is not None
+        else store.read_task_config(task_name).get("target")
+    )
+    if resolved_target is not None and (
+        resolved_target not in left_frame.columns
+        and resolved_target not in right_frame.columns
+    ):
+        raise unprocessable(
+            f"Target {resolved_target!r} is not a column of partition {left_name!r} "
+            f"or {right_name!r}.",
+            reason="unknown-target",
+        )
+    try:
+        discovery = discover_keys(left_frame, right_frame, columns=body.columns)
+        join_payload: dict[str, Any] | None = None
+        if body.mode == "exact":
+            join_payload = exact_join(
+                left_frame,
+                right_frame,
+                body.left_key,  # type: ignore[arg-type]
+                body.right_key,  # type: ignore[arg-type]
+                target=resolved_target,
+                numeric_tolerance=body.numeric_tolerance,
+                max_examples=body.max_examples,
+                selection_bias_bootstrap=body.selection_bias_bootstrap,
+                max_bias_columns=body.max_bias_columns,
+                seed=body.seed,
+            )
+    except (TypeError, ValueError) as error:
+        raise unprocessable(str(error), reason="linkage-refused") from error
+    return {
+        "mode": "plaintext",
+        "task_name": task_name,
+        "left": left_name,
+        "right": right_name,
+        "analysis": body.mode,
+        "target": resolved_target,
+        "keys": discovery,
+        "join": join_payload,
+    }
 
 
 @router.post("/{task_name}/impute", status_code=201)
