@@ -9,12 +9,22 @@ environment, which is the normal state of a throwaway CI container.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import sys
+import tempfile
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+# --- control-plane storage ----------------------------------------------------------
+# ``api.config.settings`` resolves its root once, at import time. Point it at a
+# session-scoped temporary directory *before* anything imports ``api``, so the suite never
+# writes job records, logs or an auth database into the repository's ``var/``.
+os.environ.setdefault(
+    "HESURROGATE_API_HOME", tempfile.mkdtemp(prefix="hesurrogate-api-home-")
+)
 
 
 # --- shared Phase 6 fixtures (serving runtime, control plane, MCP) -------------------

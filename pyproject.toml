@@ -136,3 +136,8 @@ extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI resolves dependencies from the signature, so `Depends(...)` in a parameter
+# default is the framework's idiom, not a mutable-default bug.
+"api/routers/*.py" = ["B008"]
