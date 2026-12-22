@@ -111,8 +111,7 @@ def validate(values, cores=None):
     for key in ("job_workers", "job_threads", "blas_threads", "dask_workers", "dask_threads"):
         if cleaned[key] > cores:
             raise ValueError(
-                f"{key} = {cleaned[key]} exceeds the {cores} cores available to this "
-                "API process"
+                f"{key} = {cleaned[key]} exceeds the {cores} cores available to this API process"
             )
 
     used = cleaned["job_workers"] * cleaned["blas_threads"] + cleaned["job_threads"]

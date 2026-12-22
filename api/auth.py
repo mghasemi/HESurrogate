@@ -113,10 +113,7 @@ def hash_password(password: str) -> str:
         dklen=_SCRYPT_DKLEN,
         maxmem=_SCRYPT_MAXMEM,
     )
-    return (
-        f"{_PASSWORD_SCHEME}${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}"
-        f"${salt.hex()}${digest.hex()}"
-    )
+    return f"{_PASSWORD_SCHEME}${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${salt.hex()}${digest.hex()}"
 
 
 def verify_password(stored: str, password: str) -> bool:

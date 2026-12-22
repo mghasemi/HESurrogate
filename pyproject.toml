@@ -141,3 +141,14 @@ select = ["E", "F", "I", "UP", "B"]
 # FastAPI resolves dependencies from the signature, so `Depends(...)` in a parameter
 # default is the framework's idiom, not a mutable-default bug.
 "api/routers/*.py" = ["B008"]
+# Ported from the reference implementation (`../sksurrogate/api/`). Their
+# `%`-formatting and long prose/LaTeX string literals are upstream house style; wrapping
+# them by hand changes the rendered report text for no gain. New HESurrogate modules do
+# not get this exemption.
+"api/eda.py" = ["UP031", "E501"]
+"api/preprocessing.py" = ["UP031", "E501"]
+"api/preflight.py" = ["UP031", "E501"]
+"api/reports.py" = ["UP031", "E501"]
+# The inner `draw_*` helpers are defined and passed to `_figure` inside the same loop
+# iteration, so they never outlive the binding of the loop variable.
+"api/report_plots.py" = ["UP031", "B023", "E501"]

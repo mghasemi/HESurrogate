@@ -141,8 +141,7 @@ def stop_job(job_id: str, body: StopRequest | None = None):
         raise HTTPException(
             status_code=409,
             detail=(
-                "Job is not running in this API process (it finished, or a restart "
-                "interrupted it)"
+                "Job is not running in this API process (it finished, or a restart interrupted it)"
             ),
         )
     try:

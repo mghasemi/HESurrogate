@@ -291,8 +291,7 @@ def run_isolated(
         verdict.update(
             status="failed",
             error=(
-                f"The job process exited with code {process.returncode!r} "
-                "without writing a result."
+                f"The job process exited with code {process.returncode!r} without writing a result."
             ),
             stderr_tail=_tail(scratch["log"]),
         )
