@@ -586,3 +586,95 @@ def explain_figures(models):
 
             figures["figures/model-%d-intervals.pdf" % index] = _figure(draw_intervals, (7, 3.2))
     return figures
+
+
+def cohort_figures(payload):
+    """Headless figures for the multi-dataset cohort report (bounded, deterministic).
+
+    Returns PDFs keyed by the paths the LaTeX report expects: the pairwise
+    flagged-feature matrix, the top feature-effect bar chart, and — when the joint
+    block carries PCA scores — the joint PCA scatter.
+    """
+    figures = {}
+    matrix_rows = ((payload.get("marginal") or {}).get("pairwise") or {}).get("matrix") or []
+    if matrix_rows:
+        labels = [str(row.get("dataset")) for row in matrix_rows]
+        values = [
+            [
+                float((cell or {}).get("flagged_features") or 0)
+                for cell in (row.get("cells") or [])
+            ]
+            for row in matrix_rows
+        ]
+        if values and all(len(row) == len(labels) for row in values):
+            maximum = max(1.0, max((value for row in values for value in row), default=0.0))
+            figures["figures/cohort-pairwise-matrix.pdf"] = _heatmap(
+                labels,
+                labels,
+                values,
+                cmap="OrRd",
+                vmin=0,
+                vmax=maximum,
+                colorbar_label="Flagged features",
+            )
+
+    features = (
+        (payload.get("marginal") or {}).get("features") or payload.get("features") or []
+    )
+    ranked = [row for row in features if _number(row.get("max_effect")) is not None]
+    ranked.sort(key=lambda row: (-abs(row["max_effect"]), str(row.get("column"))))
+    ranked = ranked[:10]
+    if ranked:
+
+        def draw_effects(fig):
+            ax = fig.subplots()
+            entries = list(reversed(ranked))
+            ax.barh(
+                range(len(entries)),
+                [abs(row["max_effect"]) for row in entries],
+                color=[_EMBER if row.get("flagged") else _SLATE for row in entries],
+            )
+            ax.set_yticks(range(len(entries)), [_label(row.get("column")) for row in entries])
+            ax.set_xlabel("Max pairwise effect magnitude")
+            ax.set_title("Largest feature shifts across pairs", loc="left", fontsize=10)
+            _axes(ax)
+
+        figures["figures/cohort-top-effects.pdf"] = _figure(
+            draw_effects, (7, max(2.4, 0.36 * len(ranked) + 1.1))
+        )
+
+    pca = (payload.get("joint") or {}).get("pca") or {}
+    scores = pca.get("scores") or {}
+    if scores:
+        palette = [_BLUE, _TEAL, _EMBER, _SLATE]
+
+        def draw_pca(fig):
+            ax = fig.subplots()
+            for index, (name, points) in enumerate(scores.items()):
+                if not points:
+                    continue
+                xs = [float(point[0]) for point in points]
+                ys = [float(point[1]) if len(point) > 1 else 0.0 for point in points]
+                ax.scatter(
+                    xs,
+                    ys,
+                    s=12,
+                    alpha=0.75,
+                    label=_label(name, 24),
+                    color=palette[index % len(palette)],
+                )
+            ratios = pca.get("explained_variance_ratio") or []
+            x_label = "PC1"
+            y_label = "PC2"
+            if ratios and _number(ratios[0]) is not None:
+                x_label = f"PC1 ({_number(ratios[0]) * 100:.1f}%)"
+            if len(ratios) > 1 and _number(ratios[1]) is not None:
+                y_label = f"PC2 ({_number(ratios[1]) * 100:.1f}%)"
+            ax.set_xlabel(x_label)
+            ax.set_ylabel(y_label)
+            ax.set_title("Joint PCA scores", loc="left", fontsize=10)
+            ax.legend(fontsize=8)
+            _axes(ax)
+
+        figures["figures/cohort-pca.pdf"] = _figure(draw_pca, (6.4, 4.2))
+    return figures

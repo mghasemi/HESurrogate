@@ -19,19 +19,21 @@ Routes (spec §2.1–§2.2)::
     GET    /api/datasets/{task}/{partition}/partition-drift
     POST   /api/datasets/{task}/compare                    multi-partition cohort EDA
     POST   /api/datasets/{task}/linkage                    key discovery / exact join
+    GET    /api/datasets/{task}/cohort-report              multi-partition Markdown/PDF/ZIP
     GET    /api/datasets/{task}/{partition}/eda-report[/{format}]
     GET    /api/datasets/{task}/preflight                  advisory + FHE warnings
 """
 
 from __future__ import annotations
 
+import json
 from io import BytesIO
 from typing import Annotated, Any, Literal
 
 import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
 from .. import partitions as store
 from .. import preprocessing
@@ -41,7 +43,15 @@ from ..eda import markdown_report, partition_drift
 from ..linkage import discover_keys, exact_join
 from ..preflight import submit_preflight
 from ..profile import eda_payload, fhe_warnings
-from ..reports import ReportCompilationError, compile_report, eda_latex, source_archive
+from ..report_plots import cohort_figures
+from ..reports import (
+    ReportCompilationError,
+    cohort_eda_latex,
+    cohort_markdown_report,
+    compile_report,
+    eda_latex,
+    source_archive,
+)
 from ..uploads import read_upload
 
 router = APIRouter(
@@ -526,6 +536,97 @@ def drift(
     return {"reference": reference, "partition": partition, "mode": "plaintext", **report}
 
 
+def _cohort_analysis(
+    task_name: str,
+    frames: dict[str, pd.DataFrame],
+    *,
+    reference: str | None,
+    features: list[str] | None,
+    target: str,
+    ignored: set[str],
+    alpha: float = 0.05,
+    correction: str = "bh",
+    max_rows: int | None = 5000,
+    max_columns: int = 50,
+    seed: int = 0,
+    include_joint: bool = False,
+    include_support: bool = False,
+    n_permutations: int = 200,
+    kernel_max_rows: int = 300,
+    support_max_rows: int = 500,
+) -> dict[str, Any]:
+    """Assemble the JSON payload shared by the compare route and the cohort report."""
+    try:
+        schema = schema_comparison(
+            frames,
+            target=target,
+            ignored=ignored,
+            reference=reference,
+        )
+        marginal = compare_many(
+            frames,
+            reference=reference,
+            features=features,
+            target=target,
+            ignored=ignored,
+            max_rows=max_rows,
+            max_columns=max_columns,
+            seed=seed,
+            alpha=alpha,
+            correction=correction,
+            include_joint=include_joint,
+            include_support=include_support,
+            n_permutations=n_permutations,
+            kernel_max_rows=kernel_max_rows,
+            support_max_rows=support_max_rows,
+        )
+    except ValueError as error:
+        raise unprocessable(str(error), reason="compare-refused") from error
+    response: dict[str, Any] = {
+        "mode": "plaintext",
+        "task_name": task_name,
+        "datasets": marginal["datasets"],
+        "reference": marginal["reference"],
+        "target": marginal["target"],
+        "generated_at": schema["provenance"]["generated_at"],
+        "schema": schema,
+        "overview": schema["overview"],
+        "marginal": {
+            "datasets": marginal["datasets"],
+            "reference": marginal["reference"],
+            "target": marginal["target"],
+            "correction": marginal["correction"],
+            "alpha": marginal["alpha"],
+            "family_size": marginal["family_size"],
+            "omnibus_family_size": marginal["omnibus_family_size"],
+            "thresholds": marginal["thresholds"],
+            "omnibus": marginal["omnibus"],
+            "pairwise": marginal["pairwise"],
+            "features": marginal["features"],
+            "flags": marginal["flags"],
+            "scope": marginal["scope"],
+            "caveats": marginal["caveats"],
+        },
+        "provenance": {
+            "schema": schema["provenance"],
+            "marginal": marginal["provenance"],
+            "mode": "plaintext",
+        },
+    }
+    if include_joint:
+        response["joint"] = marginal["joint"]
+    if include_support:
+        response["support"] = marginal["support"]
+    return response
+
+
+def _parse_key_query(value: str) -> str | list[str]:
+    parts = [item.strip() for item in value.split(",") if item.strip()]
+    if not parts:
+        raise ValueError("key query parameter is empty")
+    return parts[0] if len(parts) == 1 else parts
+
+
 @router.post("/{task_name}/compare")
 def compare_partitions(
     task_name: str,
@@ -559,69 +660,167 @@ def compare_partitions(
             f"Target {target!r} is not a column of any selected partition.",
             reason="unknown-target",
         )
-    ignored = _ignored(task_name)
-    try:
-        schema = schema_comparison(
-            frames,
-            target=target,
-            ignored=ignored,
-            reference=body.reference,
-        )
-        marginal = compare_many(
-            frames,
-            reference=body.reference,
-            features=body.features,
-            target=target,
-            ignored=ignored,
-            max_rows=body.max_rows,
-            max_columns=body.max_columns,
-            seed=body.seed,
-            alpha=body.alpha,
-            correction=body.correction,
-            include_joint=body.include_joint,
-            include_support=body.include_support,
-            n_permutations=body.n_permutations,
-            kernel_max_rows=body.kernel_max_rows,
-            support_max_rows=body.support_max_rows,
-        )
-    except ValueError as error:
-        raise unprocessable(str(error), reason="compare-refused") from error
+    return _cohort_analysis(
+        task_name,
+        frames,
+        reference=body.reference,
+        features=body.features,
+        target=target,
+        ignored=_ignored(task_name),
+        alpha=body.alpha,
+        correction=body.correction,
+        max_rows=body.max_rows,
+        max_columns=body.max_columns,
+        seed=body.seed,
+        include_joint=body.include_joint,
+        include_support=body.include_support,
+        n_permutations=body.n_permutations,
+        kernel_max_rows=body.kernel_max_rows,
+        support_max_rows=body.support_max_rows,
+    )
 
-    response: dict[str, Any] = {
-        "mode": "plaintext",
-        "task_name": task_name,
-        "datasets": marginal["datasets"],
-        "reference": marginal["reference"],
-        "target": marginal["target"],
-        "schema": schema,
-        "overview": schema["overview"],
-        "marginal": {
-            "datasets": marginal["datasets"],
-            "reference": marginal["reference"],
-            "target": marginal["target"],
-            "correction": marginal["correction"],
-            "alpha": marginal["alpha"],
-            "family_size": marginal["family_size"],
-            "omnibus_family_size": marginal["omnibus_family_size"],
-            "thresholds": marginal["thresholds"],
-            "omnibus": marginal["omnibus"],
-            "pairwise": marginal["pairwise"],
-            "features": marginal["features"],
-            "flags": marginal["flags"],
-            "scope": marginal["scope"],
-            "caveats": marginal["caveats"],
-        },
-        "provenance": {
-            "schema": schema["provenance"],
-            "marginal": marginal["provenance"],
-            "mode": "plaintext",
-        },
-    }
-    if body.include_joint:
-        response["joint"] = marginal["joint"]
-    if body.include_support:
-        response["support"] = marginal["support"]
-    return response
+
+@router.get("/{task_name}/cohort-report")
+def cohort_report(
+    task_name: str,
+    datasets: str = Query(
+        ..., min_length=1, description="Comma-separated partition names"
+    ),
+    reference: str | None = None,
+    target: str | None = None,
+    fmt: Literal["md", "json", "pdf", "zip"] = "md",
+    alpha: float = Query(0.05, gt=0.0, lt=1.0),
+    correction: Literal["bh", "holm", "none"] = "bh",
+    max_rows: int | None = Query(5000, gt=0),
+    max_columns: int = Query(50, gt=0),
+    seed: int = 0,
+    include_joint: bool = False,
+    include_support: bool = False,
+    n_permutations: int = Query(200, ge=1),
+    kernel_max_rows: int = Query(300, ge=2),
+    support_max_rows: int = Query(500, ge=2),
+    left: str | None = None,
+    right: str | None = None,
+    left_key: str | None = None,
+    right_key: str | None = None,
+) -> Response:
+    """Render the multi-partition cohort EDA report as Markdown, JSON, PDF or ZIP.
+
+    The JSON payload built by :func:`_cohort_analysis` is the single source: the same
+    dictionary is rendered to Markdown, returned as JSON (``fmt=json``), and wrapped in
+    the branded LaTeX document for the PDF and source-ZIP exports. Optional
+    ``left``/``right`` partition names add a plaintext linkage section (and
+    ``left_key``/``right_key`` add exact-join diagnostics); the linkage is computed
+    with :mod:`api.linkage`. PDF compilation needs LuaLaTeX on ``PATH`` and answers
+    503 when it is missing; Markdown and ZIP do not need it.
+    """
+    labels = [item.strip() for item in datasets.split(",") if item.strip()]
+    if len(labels) < 2:
+        raise unprocessable(
+            "A cohort report needs at least two partitions.",
+            reason="need-multiple-datasets",
+        )
+    duplicates = sorted({name for name in labels if labels.count(name) > 1})
+    if duplicates:
+        raise unprocessable(
+            f"Duplicate dataset names in the report: {duplicates}",
+            reason="duplicate-datasets",
+        )
+    frames = {name: _frame_or_404(task_name, name) for name in labels}
+    resolved_target = _target_or_refuse(task_name, target)
+    if not any(resolved_target in frame.columns for frame in frames.values()):
+        raise unprocessable(
+            f"Target {resolved_target!r} is not a column of any selected partition.",
+            reason="unknown-target",
+        )
+    payload = _cohort_analysis(
+        task_name,
+        frames,
+        reference=reference,
+        features=None,
+        target=resolved_target,
+        ignored=_ignored(task_name),
+        alpha=alpha,
+        correction=correction,
+        max_rows=max_rows,
+        max_columns=max_columns,
+        seed=seed,
+        include_joint=include_joint,
+        include_support=include_support,
+        n_permutations=n_permutations,
+        kernel_max_rows=kernel_max_rows,
+        support_max_rows=support_max_rows,
+    )
+    if (left is None) != (right is None):
+        raise unprocessable(
+            "Provide both left and right partition names, or neither.",
+            reason="invalid-linkage-query",
+        )
+    if left is not None and right is not None:
+        left_frame = _frame_or_404(task_name, left)
+        right_frame = _frame_or_404(task_name, right)
+        if (left_key is None) != (right_key is None):
+            raise unprocessable(
+                "Provide both left_key and right_key, or neither.",
+                reason="missing-keys",
+            )
+        try:
+            discovery = discover_keys(left_frame, right_frame)
+            join_payload: dict[str, Any] | None = None
+            if left_key is not None and right_key is not None:
+                join_payload = exact_join(
+                    left_frame,
+                    right_frame,
+                    _parse_key_query(left_key),
+                    _parse_key_query(right_key),
+                    target=resolved_target,
+                    seed=seed,
+                )
+        except (TypeError, ValueError) as error:
+            raise unprocessable(str(error), reason="linkage-refused") from error
+        payload["linkage"] = {
+            "left": left,
+            "right": right,
+            "keys": discovery,
+            "join": join_payload,
+        }
+    markdown = cohort_markdown_report(payload)
+    stem = f"cohort-{task_name}"
+    if fmt == "json":
+        return JSONResponse(
+            content={"markdown": markdown, "payload": payload, "mode": "plaintext"}
+        )
+    if fmt == "md":
+        return Response(
+            content=markdown,
+            media_type="text/markdown",
+            headers={"Content-Disposition": f'attachment; filename="{stem}.md"'},
+        )
+    figures = cohort_figures(payload)
+    source = cohort_eda_latex(
+        markdown, task_name, payload.get("generated_at") or "", figures=figures
+    )
+    if fmt == "zip":
+        archive = source_archive(
+            source,
+            markdown,
+            data_json=json.dumps(payload, sort_keys=True, allow_nan=False),
+            figures=figures,
+        )
+        return Response(
+            content=archive,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{stem}.zip"'},
+        )
+    try:
+        pdf = compile_report(source, figures=figures)
+    except ReportCompilationError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'},
+    )
 
 
 @router.post("/{task_name}/linkage")
