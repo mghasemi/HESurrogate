@@ -289,7 +289,10 @@ def test_encrypted_execution_of_a_small_mlp_matches_simulation():
 
 # --------------------------------------------------------------- reproducibility
 def _state_dict(estimator):
-    return {key: value.detach().cpu().numpy() for key, value in estimator.module_.state_dict().items()}
+    return {
+        key: value.detach().cpu().numpy()
+        for key, value in estimator.module_.state_dict().items()
+    }
 
 
 def test_qat_training_is_reproducible_within_one_process():
