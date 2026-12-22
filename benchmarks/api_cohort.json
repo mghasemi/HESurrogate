@@ -1,0 +1,40 @@
+{
+  "compare_2_family_size": 4,
+  "compare_2_flags": 2,
+  "compare_2_marginal_ms": 619.3,
+  "compare_2_payload_bytes": 13139,
+  "compare_3_family_size": 12,
+  "compare_3_flagged_pairs": 4,
+  "compare_3_joint_support_ms": 2251.3,
+  "compare_3_pairwise_pairs": 3,
+  "compare_3_payload_bytes": 66739,
+  "compare_3_support_entries": 6,
+  "environment": {
+    "platform": "linux",
+    "python": "3.11.15"
+  },
+  "features": [
+    "x1",
+    "x2",
+    "x3",
+    "cat"
+  ],
+  "linkage_conflict_status": 100,
+  "linkage_dependencies": 14,
+  "linkage_discover_ms": 5.1,
+  "linkage_discover_payload_bytes": 9405,
+  "linkage_exact_ms": 36.0,
+  "linkage_exact_payload_bytes": 12788,
+  "linkage_joined_rows": 300,
+  "n_permutations_joint": 100,
+  "report_markdown_chars": 7293,
+  "report_markdown_ms": 744.4,
+  "report_pdf_available": true,
+  "report_pdf_bytes": 193401,
+  "report_pdf_ms": 24086.8,
+  "report_pdf_status": 200,
+  "report_zip_bytes": 82917,
+  "report_zip_ms": 862.2,
+  "rows_per_partition": 500,
+  "seed": 0
+}

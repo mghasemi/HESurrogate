@@ -81,9 +81,9 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-22, measured on the dev host): **383** fast-tier tests
+Current suite size (2026-12-22, measured on the dev host): **433** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute"`), **12** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **395** collected; plus **59** Vitest tests (8 files) in `webui/`.
+(`fhe_compile`/`fhe_execute`), **445** collected; plus **59** Vitest tests (8 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -465,6 +465,20 @@ the Docs.
     `GET /api/registry/{task}`. Trap fixed: Vite proxy needs `changeOrigin: false` or the
     API CSRF guard 403s session-authenticated mutations. Live-verified in both open and
     auth-enforced modes. Docs: `docs/webui-design.md` P0.3.
+- **Multi-dataset (cohort) EDA and linkage — complete.** `api/cohort.py`
+  (`bh_adjust`, `schema_comparison`, `compare_marginal`, `compare_many`,
+  `compare_joint`, `analyze_support`), `api/linkage.py` (`discover_keys`, `exact_join`;
+  fuzzy linkage deferred by decision), and routes `POST /api/datasets/{task}/compare`,
+  `POST /api/datasets/{task}/linkage`, `GET /api/datasets/{task}/cohort-report`
+  (Markdown/JSON/ZIP/PDF with figures; optional linkage section), backed by a shared
+  `_cohort_analysis` payload builder and `cohort_markdown_report` / `cohort_eda_latex` /
+  `cohort_figures` in `api/reports.py` + `api/report_plots.py`. Tests:
+  `tests/api/test_cohort_eda.py` (28), `tests/api/test_linkage.py` (8),
+  `tests/api/test_cohort_routes.py` (8), `tests/api/test_cohort_report.py` (6) — 50 new
+  fast-tier tests. Docs: cohort section + measured table in `docs/api-design.md`;
+  snapshot `benchmarks/api_cohort.json` (`benchmarks/api_cohort.py`). Known limits:
+  same-task cohorts only (cross-task refs deferred), joint pairwise p-values uncorrected,
+  two-column composite keys only, no fuzzy/probabilistic linkage, PDF needs LuaLaTeX.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

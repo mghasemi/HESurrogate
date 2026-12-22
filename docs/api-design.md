@@ -149,6 +149,107 @@ Development-time work uses the same host: `POST /api/experiments/{task}/run` →
 `/api/jobs/{id}` → `POST /api/bundles/{task}/{version}/compile` → `POST /api/gates/…/evaluate`
 → `POST /api/registry/…/promote`. The interactive reference for all of it is `/docs`.
 
+## Multi-dataset EDA (cohorts) and linkage
+
+The single-partition EDA endpoints answer questions about one partition. The cohort layer
+adds plaintext, client-side analysis for two or more partitions of the same task:
+`api/cohort.py` (statistics), `api/linkage.py` (key discovery and exact joins),
+`api/reports.py` (Markdown and LaTeX rendering), `api/report_plots.py` (matplotlib PDF
+figures) and three routes in `api/routers/datasets.py`.
+
+| Route | What it returns |
+| :--- | :--- |
+| `POST /api/datasets/{task}/compare` | `schema` + `overview` + `marginal` (per-feature omnibus tests, all unordered pairs, one BH/Holm family over feature×pair tests, K×K flagged/significant matrix, consolidated feature rows) and optional `joint` (correlation, energy/MMD, PERMANOVA, PCA) and `support` (ordered-pair kNN) blocks. |
+| `POST /api/datasets/{task}/linkage` | `mode="discover"`: primary/composite keys, inclusion dependencies, renamed-column proposals. `mode="exact"` requires `left_key`/`right_key` and adds exact-join diagnostics (coverage, fan-out, conflicts, selection bias, leakage). |
+| `GET /api/datasets/{task}/cohort-report` | The same payload rendered as Markdown (default), JSON (`fmt=json`), LuaLaTeX PDF (`fmt=pdf`; 503 without LuaLaTeX) or LaTeX source ZIP (`fmt=zip`, carrying figures and `results.json`). Optional `left`/`right`/`left_key`/`right_key` add the linkage section. |
+
+**Statistical contract.**
+
+* **Reference baseline.** `reference` defaults to `datasets[0]`; PSI uses decile bins from
+  that reference. Every unordered pair is oriented toward the declared reference when it
+  contains it, otherwise toward the earlier dataset in declaration order; the orientation is
+  recorded per pair.
+* **Multiplicity.** Pairwise marginal tests are adjusted as **one family over all
+  feature×pair tests** (`bh` default; `holm`/`none` selectable), and the family size is
+  returned. Per-feature omnibus tests form a separate corrected family. Joint permutation
+  p-values are reported raw and labelled uncorrected.
+* **Flags.** Numeric: PSI `>= 0.10` moderate / `>= 0.25` major; Cliff's delta `>= 0.147`
+  small / `>= 0.33` medium (a Cliff's flag also requires the bootstrap CI to exclude zero).
+  Categorical: Cramér's V and total variation thresholds with bootstrap CIs; thresholds are
+  returned in the payload so a UI can relabel. A non-significant test is never rendered as
+  "equal"; equivalence would need TOST-style bounds.
+* **Chi-square guard.** When any expected count is below 5, a multivariate-hypergeometric
+  Monte Carlo p-value replaces the asymptotic χ² (seeded, deterministic).
+* **Joint block.** Correlation-matrix Frobenius difference with a row-label permutation
+  p-value; energy distance and biased RBF-MMD² with permutation p-values; PERMANOVA-style
+  K-way pseudo-F on Euclidean (all-numeric) or Gower (mixed) distances; joint PCA. PERMANOVA
+  is explicitly a distance-geometry centroid test, not a pure covariance test: the
+  correlated-shift fixture (identical marginals and centroids, opposite dependence) is
+  caught by correlation/energy/MMD while marginals and PERMANOVA remain non-significant.
+* **Support block.** Ordered-pair kNN novelty: leave-one-out source radius at the 95th
+  percentile, target outside rate, nearest-distance quantiles and kNN-mean quantiles on
+  complete-case numeric rows.
+* **Linkage.** Same-task partners only. `discover_keys` reports primary-key statistics,
+  exact two-column composite keys, directional inclusion dependencies (coverage, orphans,
+  multiplicity, cardinality) and renamed-column proposals (name similarity + value-set
+  overlap). `exact_join` reports match/orphan counts, fan-out, shared-column conflict matrix
+  with bounded examples, matched-vs-unmatched selection bias (reusing the marginal
+  comparison) and heuristic leakage flags. Fuzzy/probabilistic record linkage (blocking,
+  comparators, Fellegi–Sunter) is deliberately deferred, and cross-task cohorts are deferred
+  pending per-reference ACL tests.
+* **Bounds.** Every block caps rows and features and records the caps, seed, bootstrap and
+  permutation counts in `provenance`. Rows are sampled deterministically from `seed`, and
+  per-column RNGs are derived from `(seed, column)` so feature order does not change results.
+  Untestable columns return a structured `reason` rather than a nonexistent p-value.
+
+**Privacy and ACL.** All three routes are plaintext, client-side development-time analysis;
+nothing crosses the FHE boundary and no identifiers or joined rows are returned (only
+aggregates and bounded conflict examples). Router-level `task_access` is unchanged: POST
+routes need the `editor` role, GET needs `viewer`, and unauthenticated calls are 401 under
+enforcement. `api/cohort.py`, `api/linkage.py` and the datasets router import neither
+`concrete` nor `torch` at module scope (pinned by a static test).
+
+### Measured (cohort layer)
+
+One run of [`benchmarks/api_cohort.py`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/api_cohort.py)
+on this host (CPython 3.11.15, linux; 500 rows × 4 features per partition, fixed seed,
+100 joint permutations, LuaLaTeX present). Full record: `benchmarks/api_cohort.json`.
+
+| Measurement | Value |
+| :--- | ---: |
+| `POST /compare`, 2 partitions, marginal only | 619.3 ms |
+| — payload / tested family size / flagged pairs | 13.1 KB / 4 tests / 2 |
+| `POST /compare`, 3 partitions + joint + support (100 permutations) | 2251.3 ms |
+| — payload / pairwise family / support entries | 66.7 KB / 12 tests / 6 |
+| `POST /linkage`, discover (parent 500 × child 300 rows) | 5.1 ms |
+| `POST /linkage`, exact join + selection bias (bootstrap 50) | 36.0 ms |
+| — joined rows / `status` conflicts / dependencies | 300 / 100 / 14 |
+| `GET /cohort-report`, Markdown (with joint + linkage) | 744.4 ms |
+| — Markdown characters | 7,293 |
+| `GET /cohort-report`, ZIP source + figures + JSON | 862.2 ms |
+| — ZIP bytes | 82.9 KB |
+| `GET /cohort-report`, PDF (LuaLaTeX, two passes) | 24.1 s |
+| — PDF bytes | 193.4 KB |
+
+The dominant cost in the compare timings is the seeded bootstrap (200 replicates per
+numeric feature) used for the Cliff's-delta / Cramér's-V / total-variation CIs and the
+permutation loops in the joint block; the PDF time is LuaLaTeX's two-pass compile, not the
+analysis (the ZIP path, which performs the same analysis and figures, is 0.86 s). These are
+plaintext EDA timings, not circuit timings.
+
+**Honest gaps (cohort layer).**
+
+* Joint pairwise permutation p-values are uncorrected (separate family from the marginal
+  correction).
+* `compare_joint` and `analyze_support` use complete-case rows on selected numeric features;
+  categorical columns enter only through PERMANOVA's Gower distance when mixed.
+* Composite-key discovery is limited to two-column exact keys and skips the search when a
+  single-column exact key already exists.
+* Coverage/orphan summaries are structural; they cannot validate that a join is semantically
+  correct.
+* Report JSON/ZIP include all capped analysis rows; very large feature counts are bounded by
+  `max_columns` rather than paginated.
+
 ## Measured
 
 One run of [`benchmarks/api_flow.py`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/api_flow.py)
