@@ -21,8 +21,8 @@ control plane (plaintext search + registry views) and a single-file dashboard.
 | `hesurrogate/runtime/server/policy.py` | the §6.4 exclusions as data, not missing endpoints | — |
 | `hesurrogate/control/` | experiment runner, bundle-fidelity helper, process hop | plaintext search |
 | `api/` | control plane: `POST/GET /api/experiments`, registry views, policy | plaintext |
-| `webui/index.html` | dashboard: leaderboard, registry badges, experiment form | browser |
-| `hesurrogate_mcp/` | MCP tools: search, fidelity, compile status, policy | operator machine |
+| `webui/legacy/index.html` | the Phase-6 single-file dashboard (leaderboard, registry badges, experiment form), kept as the no-build fallback; superseded by the React SPA in `webui-design.md` | browser |
+| `hesurrogate_mcp/` | MCP tools: four local tools (search, fidelity, compile status, policy) plus five HTTP-backed control-plane tools — see `api-design.md` | operator machine |
 
 ---
 

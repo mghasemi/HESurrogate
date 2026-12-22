@@ -77,6 +77,14 @@ ever appended — an entry carries the artifacts it cites (version, manifest dig
 so a reader can re-run the check instead of trusting the prose. The rationale is the one behind
 `*_before_fix.json` snapshots: a hypothesis edited to fit its result is not evidence.
 
+**Agent access goes through MCP.** `hesurrogate_mcp/server.py` exposes four local
+development-time tools (`hesurrogate_search`, `hesurrogate_fidelity`,
+`hesurrogate_compile_status`, `hesurrogate_policy`) and five HTTP-backed tools that drive a
+running control plane through `_api_request`: `hesurrogate_preflight`,
+`hesurrogate_launch_experiment`, `hesurrogate_experiment_result`,
+`hesurrogate_gate_verdict` and `hesurrogate_bundle_manifest`. None of them performs encrypted
+execution or accepts plaintext feature rows.
+
 ## How a client uses it
 
 The chain a real client follows, and the one the end-to-end test executes
@@ -88,7 +96,7 @@ import io, zipfile, pathlib, requests
 import numpy as np
 from hesurrogate.runtime.client import HEModelClient
 
-API = "http://127.0.0.1:8000"
+API = "http://127.0.0.1:8013"
 TASK, VERSION = "credit-g", "production"
 
 # 1. client specs by lifecycle alias (never server.zip)
@@ -211,11 +219,11 @@ Test-verified facts that are not timings:
 * **PDF reports need LuaLaTeX on the host.** The Markdown/JSON/ZIP exports do not, and the
   container image does not install TeX by default (the plan's LuaLaTeX image is a separate
   build target that has not been added here).
-* **No WebSocket status push beyond job polling.** The stream route exists
-  (`/api/jobs/{id}/stream`), but the dashboard still polls.
-* **`webui/index.html` predates this layer.** It talks to the `legacy` router
-  (`GET/POST /api/experiments`, `GET /api/registry/{task}/{version}`), which is why those
-  routes exist at all; the dashboard is not documented here and has no page of its own.
+* **The legacy dashboard is a compatibility surface.** The Phase-6 single-file dashboard now
+  lives at `webui/legacy/index.html` (it polls, and talks to the `legacy` router:
+  `GET/POST /api/experiments`, `GET /api/registry/{task}/{version}`). It is kept as the no-build
+  fallback when `webui/dist` is absent; the React SPA that replaces it — including the Jobs
+  page's `/api/jobs/{id}/stream` WebSocket — is documented in `webui-design.md`.
 * **The hybrid plane has no page.** `/api/hybrid/<model>/…` is concrete's own protocol
   (documented on the Phase 6b page), mounted rather than re-described; only the mount point
   and the key directory are ours.

@@ -31,3 +31,6 @@ scikit-learn==1.5.0
 joblib>=1.3
 cloudpickle>=2.2
 SKSurrogate>=0.8.2
+# The serving host (hesurrogate.runtime.server.app) is documented by autodoc; FastAPI is
+# pure-Python and small, so it is installed instead of mocked.
+fastapi>=0.115

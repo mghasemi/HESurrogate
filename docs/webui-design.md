@@ -6,6 +6,34 @@ REST/WebSocket only, and never reads datasets, models or keys from disk. It is t
 Vikunja as **HESurrogate Web UI — React/Vite Control-Plane Frontend (P0–P8)**, project 44,
 mirroring `hesurrogate_web_ui_implementation_plan.md` (local-only, `~/Downloads/`).
 
+## Page map
+
+The SPA has 17 routes in six sidebar groups (`webui/src/layout/navigation.ts`), served by
+lazy-loaded page chunks under `webui/src/pages/`:
+
+| Group | Route | Page | Documented in |
+| :--- | :--- | :--- | :--- |
+| Overview | `/` | Dashboard | P1 |
+| Overview | `/projects` | Projects | P7 |
+| 1. Data | `/datasets` | Datasets | P1 |
+| 1. Data | `/preprocessing` | Data Preprocessing | P1 |
+| 1. Data | `/features` | Feature Analysis | P1 |
+| 1. Data | `/design` | Experiment Design | P1 |
+| 2. Model | `/experiments` | Experiments | P2 |
+| 2. Model | `/evaluation` | Evaluation | P4 |
+| 2. Model | `/explain` | Explain | P4 |
+| 2. Model | `/bundles` | Model Bundles | P3 |
+| 3. Release | `/quality-gates` | Quality Gates | P5 |
+| 3. Release | `/registry` | Registry & Deployment | P5 |
+| 4. Operate | `/keys` | Evaluation Keys | P6 |
+| 4. Operate | `/inference` | Encrypted Inference | P6 |
+| System | `/jobs` | Jobs | P7 |
+| System | `/logs` | Logs | P7 |
+| System | `/settings` | Settings / Audit | P7 |
+
+The shell itself (auth gate, sidebar, top bar, notification region) is P0.3; the typed
+API/WebSocket client in `webui/src/api/` is P0.2.
+
 ## P0.1 — Vite + React workspace
 
 ### Why

@@ -10,8 +10,10 @@ models that can be compiled to **Fully Homomorphic Encryption** circuits with Za
 [Concrete](https://github.com/zama-ai/concrete) / [Concrete ML](https://github.com/zama-ai/concrete-ml)
 stack.
 
-> **Status: Phase 0 (bootstrap).** The repository, pinned environment and dual-tier CI skeleton
-> exist; no search, compilation or packaging code is implemented yet.
+> **Status: Phases 0–8 delivered.** The library (search, compilation, bundles, explainability,
+> serving runtime, hybrid runtime), the FastAPI control plane (`api/`), the React/Vite Web UI
+> (`webui/`) and the MCP server are implemented and tested. Two items remain upstream-blocked:
+> `linux/arm64` images and TFHE-rs interoperability. Start with [`docs/index.md`](docs/index.md).
 
 ## Why this is not just "SKSurrogate with a different estimator"
 
@@ -151,6 +153,39 @@ with an account / `HESURROGATE_API_KEY` for anything reachable from another mach
 rationale, the measured cost of each step and the honest gaps:
 [`docs/api-design.md`](docs/api-design.md).
 
+The React/Vite Web UI lives in `webui/`: in development run `cd webui && npm ci && npm run dev`
+(port 5174, proxying `/api` to :8013); for production run `npm run build` and the control plane
+serves `webui/dist` from :8013. Design and measurements:
+[`docs/webui-design.md`](docs/webui-design.md).
+
+## Documentation
+
+The Sphinx site lives in `docs/` (MyST Markdown; `-W` makes warnings fatal):
+
+```bash
+env -u PYTHONPATH ./.venv/bin/python -m pip install -r requirements-docs.txt
+env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs/_build/html
+```
+
+| Page | Covers |
+| :--- | :--- |
+| [`docs/architecture.md`](docs/architecture.md) | invariants, FHE boundary, the three claims, test tiers |
+| [`docs/phase0-design.md`](docs/phase0-design.md) | pinned environment, dependency tiers, dual-tier CI, Docker |
+| [`docs/phase1-3-design.md`](docs/phase1-3-design.md) | estimator catalogue, `SplitFHEPipeline`, torch/Brevitas/ONNX adapters |
+| [`docs/phase2-design.md`](docs/phase2-design.md) | FHE-aware surrogate search, profiler, objective, penalties |
+| [`docs/phase3-design.md`](docs/phase3-design.md) | calibration, compilation, verification gate |
+| [`docs/phase4-design.md`](docs/phase4-design.md) | `.hebundle` layout, provenance, architecture-gated registry |
+| [`docs/phase5-design.md`](docs/phase5-design.md) | simulated explainability, sensitivity, conformal, fidelity, reports |
+| [`docs/phase6-design.md`](docs/phase6-design.md) | client SDK, FHE runtime, control plane, wire protocol, exclusions |
+| [`docs/phase6b-design.md`](docs/phase6b-design.md) | hybrid multi-segment models, bundles, runtime and key policy |
+| [`docs/phase7-design.md`](docs/phase7-design.md) | Rust export and the TFHE-rs refusal (upstream-blocked) |
+| [`docs/phase8-design.md`](docs/phase8-design.md) | notebooks, benchmark suite, documentation site |
+| [`docs/api-design.md`](docs/api-design.md) | control plane + serving plane layers, client flow, measurements, gaps |
+| [`docs/webui-design.md`](docs/webui-design.md) | React/Vite SPA: phases P0.1–P8, page map, tests, Docker |
+| [`docs/deployment.md`](docs/deployment.md) | operator guide, artifacts, keys, routes, gates, exclusions |
+| [`docs/migration-from-sksurrogate.md`](docs/migration-from-sksurrogate.md) | porting a SKSurrogate task and what cannot migrate |
+| [`docs/notebooks.md`](docs/notebooks.md) | the three executed example notebooks |
+
 ## Dependency tiers
 
 | File | Contents | Who needs it |
@@ -181,16 +216,17 @@ across architectures (implementation plan §2 Phase 4).
 
 ```
 hesurrogate/
-├── core/        split.py → SplitFHEPipeline (FHE boundary); search lands in Phase 2
-├── adapters/    catalog.py → estimator allow-list + FHE-compilability contract;
-│                PyTorch/Brevitas QAT and ONNX adapters come in Phase 1.3
-├── compiler/    inputset calibration, compilation, circuit profiler  (Phases 2–3)
-├── bundle/      HEModelBundle, ExperimentManifest, HEModelRegistry   (Phase 4)
-├── explain/     simulation-backed explainability, ALE, SALib         (Phase 5)
-└── runtime/     client crypto SDK, server FHE runtime                (Phase 6)
+├── core/        SplitFHEPipeline, FHE search space, simulation-scored CV, circuit objective
+├── adapters/    estimator catalogue + FHE contract, torch/Brevitas/ONNX, hybrid, TFHE-rs gate
+├── compiler/    inputset calibration, compilation, split and hybrid verification stages
+├── bundle/      HEModelBundle, schema-v2 manifest, HEModelRegistry, Rust crate export
+├── explain/     simulation-backed explainability, sensitivity, conformal, fidelity, reports
+├── runtime/     client crypto SDK, server FHE runtime, hybrid runtime, wire protocol
+├── control/     experiment runner, bundle-fidelity helper, subprocess compile hop
+└── serve_fhe.py single-bundle standalone server
 api/             control plane (FastAPI host app, not packaged)
 webui/           React/Vite control-plane SPA (legacy Phase-6 dashboard in webui/legacy/)
-hesurrogate_mcp/ MCP server exposing search/diagnostics/compile status
+hesurrogate_mcp/ MCP server: local tools + HTTP-backed control-plane tools
 tests/           Tier-1 (simulate) + Tier-2 (encrypted execution) suites
 docker/          Dockerfile (runtime + dev targets), compose, architecture notes
 ```
@@ -205,8 +241,8 @@ docker/          Dockerfile (runtime + dev targets), compose, architecture notes
 Tier-2 tests are opt-in by marker: `pytest -m "not fhe_compile and not fhe_execute"` runs Tier 1.
 
 ```bash
-env -u PYTHONPATH ./.venv/bin/python -m pytest -q            # Tier 1
-env -u PYTHONPATH ./.venv/bin/python -m pytest -m fhe_compile # Tier 2 (once tests exist)
+env -u PYTHONPATH ./.venv/bin/python -m pytest -q            # Tier 1 (383 tests)
+env -u PYTHONPATH ./.venv/bin/python -m pytest -m "fhe_compile or fhe_execute"  # Tier 2 (12 tests)
 ```
 
 ## Local-only reference material
@@ -222,8 +258,10 @@ Read them from disk; do not expect them in a clone. `AGENTS.md` records the same
 
 ## Roadmap
 
-Phases 0–8 are specified in `hesurrogate_implementation_plan.md`; progress is tracked in the Vikunja
-project **HESurrogate — FHE-compatible SKSurrogate**.
+Phases 0–8 are delivered and tracked in three Vikunja projects: **HESurrogate — FHE-compatible
+SKSurrogate** (core, id 42), **HESurrogate API** (id 43) and **HESurrogate Web UI** (id 44).
+`linux/arm64` images and TFHE-rs interoperability remain upstream-blocked; every other item in
+the plan is closed. See `docs/vikunja-tracking.md` for the task-id map.
 
 ## License
 

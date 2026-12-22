@@ -94,7 +94,8 @@ Two things sit *outside* the importable package on purpose:
 | directory | why it is not a package |
 | :--- | :--- |
 | `api/` | the FastAPI **host application** (`pip install ".[api]"`, then `uvicorn api.main:create_app --factory`). It depends on `hesurrogate`, never the other way round, and it is documented on the [API design page](api-design.md) plus the OpenAPI document it serves. |
-| `webui/`, `benchmarks/`, `notebooks/` | static dashboard, measurement scripts and executed notebooks; none of them ships in the wheel |
+| `webui/` | the React + Vite control-plane SPA (documented in the [Web UI design page](webui-design.md)); the legacy single-file Phase-6 dashboard stays at `webui/legacy/index.html` as the no-build fallback. Nothing in it ships in the wheel. |
+| `benchmarks/`, `notebooks/` | measurement scripts and executed example notebooks; none of them ships in the wheel |
 
 `import hesurrogate` imports neither `concrete` nor `torch`; CI fails the build if that
 changes, so manifest/registry tooling works on machines without a compiled-concrete wheel.

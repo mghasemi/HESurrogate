@@ -1,8 +1,50 @@
-# Phase 1.3 — PyTorch, Brevitas-QAT and ONNX adapters
+# Phase 1 — FHE estimator catalogue, split pipeline and neural/ONNX adapters
 
-Implementation design for `hesurrogate_implementation_plan.md` §2 Phase 1.3.
-Status: **landed.** Code: `hesurrogate/adapters/neural.py`;
-tests: `tests/adapters/test_neural.py` (15 fast, 1 Tier-2).
+Implementation design for `hesurrogate_implementation_plan.md` §2 Phase 1 (items 1.1, 1.2 and
+1.3). Status: **landed.** Code: `hesurrogate/adapters/catalog.py`,
+`hesurrogate/core/split.py` and `hesurrogate/adapters/neural.py`; tests:
+`tests/core/test_split_pipeline.py` and `tests/adapters/test_neural.py` (15 fast, 1 Tier-2).
+
+## P1.1 — the estimator catalogue
+
+`hesurrogate/adapters/catalog.py` holds an explicit allow-list (`_CATALOG_SPEC`) of **20**
+`concrete.ml.sklearn` estimators — not derived from `dir()` — each with family, supported
+tasks, import path, observed circuit structure (`fhe_notes`), construction defaults and its
+own bit-width parameter names (`bit_width_params`: `n_bits` for linear/tree models, the
+`module__n_w_bits` / `module__n_a_bits` / `module__n_accum_bits` names for quantised neural
+networks, which reject `n_bits`). `len(get_catalog()) == 20` is pinned by
+`test_catalog_entry_count_is_pinned`.
+
+`check_fhe_estimator` is the single structural gate at the boundary (`fit`, `compile`,
+`predict(..., fhe=...)`, `is_compiled`, `fhe_circuit`), so adapters satisfy it by duck typing.
+Exclusions are evidence-backed: `EXCLUDED_FAMILIES` / `EXCLUDED_ESTIMATORS` name the failing
+call for each — LightGBM, RGF, kernel SVM and Gaussian processes do not exist in
+`concrete.ml.sklearn`, and `KNeighborsClassifier` fails to compile (`RuntimeError:
+NoParametersFound` at `n_bits` 4/6, "function cannot be compiled" at 8), pinned by tests. No
+timing or PBS-count claims live in the catalogue: `fhe_notes` describes structure observed on
+the traced op-graph.
+
+## P1.2 — `SplitFHEPipeline`
+
+`hesurrogate/core/split.py` makes the FHE boundary a checked contract: `pipeline[:-1]` is the
+plaintext `client_preprocessor`, `pipeline[-1]` is the terminal `fhe_estimator`. The
+constructor validates the split before fitting (a plain scikit-learn terminal, a predictor in
+a middle position, a `passthrough` step, or a Concrete ML estimator in a non-terminal
+position each raise `FHEBoundaryError` with the reason); `check_fhe_compatibility()` returns
+the same findings as a list so Phase 2 can penalise a candidate instead of crashing.
+
+`fit` fits the whole chain; `predict` is plaintext by default, and the three claims are
+separate methods: `predict_clear` (concrete-ml's quantised graph with FHE disabled),
+`predict_simulate` (the compiled circuit replayed without encryption) and `predict_fhe`
+(real ciphertext evaluation). `predict_simulate` / `predict_fhe` refuse to run before
+`compile()`, with an error naming the fix. `compile(X_calibration)` records provenance — the
+SHA-256 of the transformed inputset, its row count and the actual compile kwargs — and warns
+when the calibration inputset is degenerate (fewer than 20 rows, or a feature constant across
+it). `fhe_summary()` returns JSON-safe telemetry. Phase 1.3 added
+`supports_rounding_threshold_bits()` so a search space can widen `rounding_bits` only for
+adapter terminals.
+
+## P1.3 — adapters
 
 ## What the adapters are for
 

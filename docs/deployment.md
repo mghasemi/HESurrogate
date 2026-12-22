@@ -59,7 +59,7 @@ the client.
 
 ```bash
 # control plane + serving plane in one process (what this project ships)
-uvicorn api.main:create_app --factory --port 8000          # alias: create_control_plane
+uvicorn api.main:create_app --factory --port 8013          # alias: create_control_plane
 # docker compose -f docker/docker-compose.yml up hesurrogate-api   (/data volume, 1 worker)
 
 # serving plane only, from a registry of bundles (stateless, multi-worker OK)
@@ -93,26 +93,34 @@ for path, ops in sorted(schema['paths'].items()):
 | :--- | :--- | :--- |
 | `GET /api/health`, `GET /api/ready` | both | liveness; versions, target, linker and storage |
 | `GET /api/policy` | both | the refused server-side workflows, as data |
-| `POST /api/datasets/{task}/partitions`, `…/{partition}/preprocessing`, `…/preflight`, `…/eda-report[/{fmt}]` | control | upload partitions, tiered EDA, advisory FHE pre-flight |
+| `GET/POST /api/auth/{login,logout,status,me,password,keys,audit}`, `…/users…` | both | accounts, hashed API keys, admin user management and the audit log |
+| `GET /api/tasks`, `GET/POST/DELETE /api/tasks/{task}/shares…` | control | task discovery and sharing/roles |
+| `GET /api/datasets/{task}`, `POST …/partitions`, `…/{partition}/preprocessing`, `…/preflight`, `…/eda-report[/{fmt}]` | control | upload partitions, tiered EDA, advisory FHE pre-flight |
+| `GET …/{partition}/{preview,partition-drift,duplicates,sensitive-scan,encoding-preview}`, `PUT …/{target,ignored-columns}`, `POST …/encode-target` | control | dataset inspection, PII scan, encoding-width preview, drift, label encoding to a new partition |
 | `POST /api/datasets/{task}/impute`, `…/clip-outliers`, `…/deduplicate` | control | materialised transforms with lineage |
-| `POST /api/design/{initial-plan,suggest}` | control | LHS + GP-LCB (`latin-hypercube`, `suggest-next` kept as aliases) |
-| `POST /api/experiments/{task}/run`, `GET …/{job_id}/leaderboard`, `POST …/baseline`, `POST …/resume` | control | FHE-aware search as a job |
-| `POST /api/bundles/{task}/{version}/compile`, `GET …/manifest`, `POST …/verify`, `GET …/download/{artifact}` | control | calibrate → compile → verify → package |
-| `POST /api/evaluation/{task}/{nested-cv,compare}`, `…/{version}/fidelity` | control | simulation-backed evaluation |
+| `POST /api/sensitivity/{task}/{run,correlation-threshold}`, `GET …/correlation-matrix` | control | SensAprx sensitivity and correlation pruning |
+| `POST /api/design/{initial-plan,suggest}`, `/latin-hypercube`, `/suggest-next` | control | LHS + GP-LCB experiment design |
+| `POST /api/experiments/{task}/run`, `GET /api/experiments/catalog`, `…/partitions`, `…/{job_id}/leaderboard`, `POST …/baseline`, `…/resume` | control | FHE-aware search as a job |
+| `POST /api/bundles/{task}/baseline`, `GET /api/bundles/{task}`, `POST …/{version}/compile`, `GET …/compile/{job_id}` | control | baseline training and compile-job status |
+| `GET …/{version}/{manifest,summary,report.md,run-config}`, `POST …/verify`, `GET …/download/{artifact}` | control | inspect, verify and download bundle artifacts |
+| `POST /api/evaluation/{task}/{nested-cv,compare,check}`, `GET …/versions`, `…/{version}/fidelity` | control | simulation-backed evaluation |
 | `POST /api/explain/{task}/{version}/{global,sensitivity}`, `POST /api/reports/{task}/explain` | control | explainability (client side, plaintext or simulated) |
+| `GET /api/reports/{task}/partitions`, `…/{job_id}`, `…/{job_id}/{filename}` | control | report jobs and generated artifacts |
 | `POST /api/gates/{task}/{version}/evaluate` | control | five named verdicts before promotion |
-| `GET/POST /api/registry…`, `POST …/promote`, `POST …/recompile` | control | architecture-gated lifecycle |
-| `GET/POST /api/projects…` | control | hypotheses and append-only evidence |
+| `GET/POST /api/registry…`, `POST …/{promote,recompile,rollback}`, `POST/DELETE …/aliases…` | control | architecture-gated lifecycle, aliases, rollback |
+| `GET/POST /api/projects…`, `GET/PATCH …/{project_id}`, `POST …/evidence` | control | hypotheses and append-only evidence |
 | `GET /api/models`, `GET /api/models/{task}/{ref}/client-specs` | serving | what this server can serve; the **client-only** archive |
 | `POST /api/keys/{task}/{ref}`, `GET /api/keys`, `DELETE /api/keys/{uid}` | serving | public evaluation keys, bound and capped |
 | `POST /api/inference/{task}/{ref}/predict-fhe` | serving | ciphertexts + keys in, ciphertexts out |
 | `/api/hybrid/{model}/…` | serving | concrete's own hybrid protocol, mounted per bundle |
-| `GET /api/jobs…`, `PATCH`, `POST …/stop`, `WS …/stream` | control | job inspection and control |
+| `GET /api/jobs…`, `PATCH`, `POST …/stop`, `GET …/logs`, `WS …/stream` | control | job inspection and control |
+| `GET /api/logs` | control | global severity-filtered log view |
 
-`GET/POST /api/experiments` and `GET /api/registry/{task}/{version}` are the **dashboard**
-surface kept by `api/routers/legacy.py` for the Phase-6 web UI; the domain routes are the ones
-above. `server.zip` is never served to a client: `client-specs` carries `client.zip`, the
-preprocessor and the manifest, and nothing else.
+`GET/POST /api/experiments` and `GET /api/registry/{task}/{version}` are the **legacy dashboard**
+surface kept by `api/routers/legacy.py` for the Phase-6 single-file dashboard
+(`webui/legacy/index.html`); the domain routes above back the React SPA and are the ones to use.
+`server.zip` is never served to a client: `client-specs` carries `client.zip`, the preprocessor
+and the manifest, and nothing else.
 
 The runtime is a FastAPI app built by `create_app(root, threads=..., device=..., verify=...)`.
 There is no implicit empty default root: a server that silently serves nothing is worse than

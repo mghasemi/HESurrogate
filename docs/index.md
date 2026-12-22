@@ -18,6 +18,7 @@ deployment
 migration-from-sksurrogate
 notebooks
 api-design
+phase0-design
 phase1-3-design
 phase2-design
 phase3-design
@@ -26,6 +27,7 @@ phase5-design
 phase6-design
 phase6b-design
 phase7-design
+phase8-design
 webui-design
 api/index
 vikunja-tracking
@@ -114,20 +116,41 @@ save_he_bundle(HEModelBundle(pipeline=pipeline, task_name="toy", stage=stage_res
 loaded = load_he_bundle("build/toy.hebundle")     # checksums verified, circuit not loaded
 ```
 
+## Control plane and Web UI
+
+```bash
+uv pip install --python .venv/bin/python -r requirements-api.txt
+env -u PYTHONPATH ./.venv/bin/python -m uvicorn api.main:create_app --factory --port 8013
+cd webui && npm ci && npm run dev     # :5174, proxies /api to :8013
+```
+
+The API has a plaintext control plane and a zero-trust serving plane: design, decisions and
+measured numbers in {doc}`api-design`, the operator checklist in {doc}`deployment`. The
+React/Vite SPA is documented per phase in {doc}`webui-design`. Porting an existing SKSurrogate
+task: {doc}`migration-from-sksurrogate`.
+
 ## Where to read next
 
 | Page | What it answers |
 | :--- | :--- |
 | {doc}`architecture` | the invariants, the client/server boundary, the three claims, test tiers |
+| {doc}`phase0-design` | pinned environment, dependency tiers, dual-tier CI, Docker images |
+| {doc}`phase1-3-design` | estimator catalogue, `SplitFHEPipeline`, torch/Brevitas/ONNX adapters |
 | {doc}`phase2-design` | how FHE hyperparameters are searched, profiled and penalised |
 | {doc}`phase3-design` | calibration coverage, compilation, the verification gate |
 | {doc}`phase4-design` | bundle layout, provenance, the architecture-gated registry |
 | {doc}`phase5-design` | simulated explainability, sensitivity, conformal intervals, fidelity reports |
 | {doc}`phase6-design` | client SDK, FHE runtime, wire format, control plane, dashboard, exclusions |
 | {doc}`phase6b-design` | hybrid pipelines: per-segment circuits, `.hybridbundle`, client loading, simulate gate, runtime and key policy |
-| {doc}`phase1-3-design` | torch / Brevitas-QAT / ONNX adapters |
+| {doc}`phase7-design` | MLIR/Rust export and why TFHE-rs interoperability is refused on this pin |
+| {doc}`phase8-design` | example notebooks, benchmark suite and the documentation site |
+| {doc}`api-design` | control plane + serving plane layers, client workflow, measurements, gaps |
+| {doc}`webui-design` | React/Vite SPA: page map, phases P0.1–P8, tests and Docker packaging |
+| {doc}`deployment` | artifacts, keys, routes, gates, exclusions, ops notes |
+| {doc}`migration-from-sksurrogate` | concept map, porting steps, what cannot migrate |
+| {doc}`notebooks` | the three executed example notebooks and their traps |
 | {doc}`api/index` | per-module API reference (generated from the docstrings) |
-| {doc}`vikunja-tracking` | how the plan maps to tracked tasks |
+| {doc}`vikunja-tracking` | how the plans map to tracked tasks |
 | {doc}`docs-guide` | how to write and build these pages |
 
 ## Install tiers

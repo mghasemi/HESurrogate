@@ -84,7 +84,9 @@ a compiled-concrete wheel.
 
    hesurrogate.runtime.protocol
    hesurrogate.runtime.client
+   hesurrogate.runtime.client.client
    hesurrogate.runtime.server.server
+   hesurrogate.runtime.server.app
    hesurrogate.runtime.server.policy
    hesurrogate.serve_fhe
 ```
