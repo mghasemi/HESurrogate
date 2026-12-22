@@ -98,20 +98,23 @@ def test_an_unparseable_upload_is_422_with_a_reason(client, task):
 
 def test_eda_tiers_add_the_expensive_blocks_on_request(client, task):
     _upload(client, task)
-    tier_one = client.get(
-        f"/api/datasets/{task}/train/preprocessing", params={"tier": 1}
-    ).json()
+    tier_one = client.get(f"/api/datasets/{task}/train/preprocessing", params={"tier": 1}).json()
     assert tier_one["tiers_run"] == [1]
     assert tier_one["missing"]["missing_cells"] == 5
     assert "formal_tests" not in tier_one and "quality_flags" not in tier_one
 
-    tier_three = client.get(
-        f"/api/datasets/{task}/train/preprocessing", params={"tier": 3}
-    ).json()
+    tier_three = client.get(f"/api/datasets/{task}/train/preprocessing", params={"tier": 3}).json()
     assert tier_three["tiers_run"] == [1, 2, 3]
     # The blocks the report renders, and the sampling scope that makes them reproducible.
-    for key in ("quality_flags", "type_audit", "missing_mechanism", "formal_tests",
-                "effect_sizes", "stability", "associations"):
+    for key in (
+        "quality_flags",
+        "type_audit",
+        "missing_mechanism",
+        "formal_tests",
+        "effect_sizes",
+        "stability",
+        "associations",
+    ):
         assert key in tier_three, key
     assert tier_three["row_sampling"]["method"] in {"full", "head"}
     assert tier_three["mode"] == "plaintext"
@@ -175,9 +178,7 @@ def test_drift_against_itself_is_flat_and_against_a_shifted_copy_is_not(client, 
     moved = client.get(
         f"/api/datasets/{task}/shifted/partition-drift", params={"reference": "train"}
     ).json()
-    assert any(
-        (entry.get("psi") or 0.0) >= 0.2 for entry in moved["numeric"]
-    ), moved["numeric"]
+    assert any((entry.get("psi") or 0.0) >= 0.2 for entry in moved["numeric"]), moved["numeric"]
 
 
 def test_preflight_is_advisory_and_names_the_fhe_hazards(client, task):
@@ -195,7 +196,9 @@ def test_preflight_is_advisory_and_names_the_fhe_hazards(client, task):
 def test_preflight_calls_a_tiny_calibration_partition_undersized(client, task):
     _upload(client, task)
     _upload(client, task, name="calibration", frame=_frame().head(10))
-    codes = {message["code"] for message in client.get(f"/api/datasets/{task}/preflight").json()["fhe"]}
+    codes = {
+        message["code"] for message in client.get(f"/api/datasets/{task}/preflight").json()["fhe"]
+    }
     assert "undersized_calibration_partition" in codes
     assert "no_calibration_partition" not in codes
 
@@ -247,6 +250,8 @@ def test_design_endpoints_propose_points_without_evaluating_anything(client):
 
     duplicate = client.post(
         "/api/design/latin-hypercube",
-        json={"variables": [{"name": "a", "low": 0, "high": 1}, {"name": "a", "low": 0, "high": 1}]},
+        json={
+            "variables": [{"name": "a", "low": 0, "high": 1}, {"name": "a", "low": 0, "high": 1}]
+        },
     )
     assert duplicate.status_code == 400
