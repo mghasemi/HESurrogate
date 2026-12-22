@@ -17,6 +17,7 @@ architecture
 deployment
 migration-from-sksurrogate
 notebooks
+api-design
 phase1-3-design
 phase2-design
 phase3-design

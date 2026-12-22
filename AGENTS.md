@@ -20,6 +20,7 @@ numbered plan item).
 | Path | Use |
 | :--- | :--- |
 | `hesurrogate_implementation_plan.md` | the phased spec; every task maps to a numbered item here |
+| `hesurrogate_api_implementation_plan.md` | the control-plane/serving API spec (P0–P8), the basis of `api/` |
 | `ConcreteDocs/ConcreteML0{0..8}.md` | Concrete ML manual, ~12k–30k lines per volume — search it before guessing an API |
 | `ConcreteDocs/ConcreteML.pdf`, `Concrete.pdf` | compiled manuals (same content, better for figures) |
 | `ConcreteDocs/TFHE-rs.pdf` | TFHE-rs ciphertext interoperability (Phase 7) |
@@ -84,6 +85,14 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 | :--- | :--- | :--- |
 | 1 — fast (every PR) | `pytest -m "not fhe_compile and not fhe_execute"` | plaintext fit, **small** `compile()`, `fhe="simulate"`, manifest serialization |
 | 2 — nightly | `pytest -m "fhe_compile or fhe_execute"` | expensive compile, keygen, `fhe="execute"`, simulation-vs-encrypted bit-exactness |
+
+The API suite (`tests/api/`) follows the same tiers with two wrinkles. `tests/conftest.py`
+points `HESURROGATE_API_HOME` at a session-scoped temp directory *before* `api` is imported
+(the settings object resolves its root at import time), so the suite never writes into the
+repository's `var/`. And the API's fast tier legitimately spawns child processes and compiles
+millisecond circuits — that is what a job *is* — so "no compilation in Tier 1" does not hold
+for `tests/api/`; gate anything slower with `fhe_compile` / `fhe_execute` as usual
+(`tests/api/test_e2e_workflow.py` is `fhe_execute` because it keygens).
 
 - `fhe="simulate"` requires a compiled circuit (verified: it replays `fhe_circuit.simulate`). Tier 1
   therefore *does* compile — but only models that compile in milliseconds. Gate anything slower;
@@ -275,6 +284,34 @@ the Docs.
     gates, §6.4 exclusions as a table) and `docs/migration-from-sksurrogate.md` (concept map,
     six-step port, what cannot migrate, four measured surprises). Publishing the built site
     (Read the Docs or gh-pages) is the only part that needs an account decision.
+- **API (`api/`, `hesurrogate.serve_fhe`) — complete for P0–P8 of
+  `hesurrogate_api_implementation_plan.md`.** FastAPI control plane + zero-trust serving
+  plane, launched with `uvicorn api.main:create_app --factory`. State lives under
+  `$HESURROGATE_API_HOME` (`./var/hesurrogate-api` by default):
+  `datasets/ jobs/ logs/ bundles/ keys/ registry/ projects/ reports/ checkpoints/ auth/ audit/`.
+  Landed, in commit order: `config`/`auth`/`acl`/`audit`/`jobs`/`compute`/`logs`/`isolation`
+  (+ routers `health`, `auth`, `jobs`, the Phase-6 dashboard as `legacy`); `datasets` +
+  `eda`/`preprocessing`/`preflight`/`profile`/`partitions`/`reports` (tiered EDA, three
+  transforms with lineage, drift, Markdown/PDF/ZIP EDA reports, FHE pre-flight); `fhe` +
+  `schemas` + routers `experiments`/`compilation`/`bundles`; `diagnostics` + routers
+  `evaluation`/`explain`/`report`/`gates`/`registry`; `keystore` + routers `keys`/`inference`
+  + `hesurrogate/serve_fhe.py`; `projects` + HTTP-backed MCP tools + a hardened
+  Dockerfile/compose (non-root, `/data` volume, key-size caps, job timeouts, one uvicorn
+  worker because the job manager is in-process). Design + measured numbers:
+  `docs/api-design.md`, snapshot `benchmarks/api_flow.json`
+  (`benchmarks/api_flow.py` regenerates it).
+  * **Three traps the API layer had to absorb, all measured:** a compiled circuit cannot be
+    pickled, so diagnostics recompile the recorded quantised model on the manifest's
+    calibration partition and report `circuit_provenance.recompiled: true`; Hummingbird
+    refuses non-integer class labels, so a whole-number CSV target is cast to int64 and a
+    string target is factorised with the mapping recorded on the row; a search without an
+    explicit `checkpoint_dir` resumes a spent `<task>.pkl` from the CWD and returns an
+    unfitted placeholder with `best_score_ = -inf`, so every experiment job gets a per-job
+    checkpoint directory.
+  * **Gaps recorded, not hidden:** single-process control plane; numeric matrices only
+    (categorical encoders are not wired into the search); every diagnostic pays a recompile
+    (~2 s for a 4-bit logistic regression); `serve_fhe` keeps keys in memory; no LuaLaTeX in
+    the default image; the dashboard still polls instead of using the WebSocket stream.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

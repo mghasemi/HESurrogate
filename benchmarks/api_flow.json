@@ -1,0 +1,63 @@
+{
+  "agreement": {
+    "decrypted_outputs": 10,
+    "encrypted_equals_simulated": true,
+    "rows": 5
+  },
+  "artifacts": {
+    "client.zip": 2715,
+    "manifest.json": 7359,
+    "preprocessor.joblib": 946,
+    "quantized_model.joblib": 2295,
+    "server.zip": 2369
+  },
+  "ciphertext_bytes_per_row": 360.0,
+  "client_decrypt_ms": 4.3,
+  "client_encrypt_ms": 10.0,
+  "client_keygen_ms": 1109.0,
+  "client_specs_bytes": 5204,
+  "compile": {
+    "passed": true,
+    "stage_compilation_seconds": 0.048856341978535056,
+    "target": {
+      "arch": "x86_64",
+      "concrete_python": "2.10.0",
+      "device": "cpu",
+      "os": "linux",
+      "python": "3.11.15"
+    },
+    "verified": true
+  },
+  "compile_job_ms": 2027.0,
+  "eda_tier2_ms": 13.7,
+  "environment": {
+    "job_isolation": "thread",
+    "registry_root": "/home/mehdi/Code/Python/HESurrogate/var/hesurrogate-api/registry"
+  },
+  "evaluation_key_bytes": 64,
+  "features": 4,
+  "gates": {
+    "failed_gates": [],
+    "mode": "simulate",
+    "passed": true
+  },
+  "gates_ms": 2200.0,
+  "rows": 80,
+  "search": {
+    "accuracy_clear": 1.0,
+    "accuracy_simulated": 1.0,
+    "clear_vs_simulated_delta": 0.0,
+    "max_integer_bit_width": 12,
+    "n_bits": 4,
+    "programmable_bootstrap_count": 0,
+    "trials": {
+      "invalid": 0,
+      "n": 2,
+      "penalised": 0,
+      "pruned": 0
+    }
+  },
+  "search_job_ms": 2547.0,
+  "task": "bench-b17970b0",
+  "upload_ms": 7.84
+}

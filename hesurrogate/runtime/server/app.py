@@ -174,9 +174,7 @@ def create_app(
             )
         try:
             evaluation_keys = await _read_upload(upload, max_request_bytes)
-            payloads = [
-                await _read_upload(item, max_request_bytes) for item in payload_uploads
-            ]
+            payloads = [await _read_upload(item, max_request_bytes) for item in payload_uploads]
         except _PartTooLarge as error:
             raise HTTPException(status_code=413, detail=str(error)) from error
         except ProtocolError as error:
@@ -199,6 +197,13 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(error)) from error
         except ValueError as error:  # runtime refusal (empty batch, non-bytes output)
             raise HTTPException(status_code=400, detail=str(error)) from error
+        except RuntimeError as error:
+            # A body that is not a serialized ciphertext for this circuit makes concrete
+            # raise RuntimeError ("Failed to deserialize TransportValue"). Client error.
+            raise HTTPException(
+                status_code=400,
+                detail=f"the payload is not a serialized ciphertext for this circuit ({error})",
+            ) from error
         return Response(
             content=body,
             media_type="application/octet-stream",

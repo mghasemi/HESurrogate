@@ -86,6 +86,7 @@ a compiled-concrete wheel.
    hesurrogate.runtime.client
    hesurrogate.runtime.server.server
    hesurrogate.runtime.server.policy
+   hesurrogate.serve_fhe
 ```
 
 ## Control plane (Phase 6)

@@ -262,6 +262,12 @@ def create_app(
             outputs = server.run(evaluation_keys, payloads)
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
+        except RuntimeError as error:
+            # Not a serialized ciphertext for this circuit: a client error, not a 500.
+            raise HTTPException(
+                status_code=400,
+                detail=f"the payload is not a serialized ciphertext for this circuit ({error})",
+            ) from error
         elapsed = (time.perf_counter() - started) * 1000.0
         return Response(
             content=frame_response(outputs),

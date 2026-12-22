@@ -1,0 +1,144 @@
+# The control plane and serving API
+
+**What this stage is for.** HESurrogate's library can search, compile and verify FHE models;
+SKSurrogate has an API that exposes its optimisation core. This stage is that API, re-targeted
+at the FHE stack: a plaintext control plane (datasets, experiments, compilation, bundles,
+evaluation, explainability, gates, registry, projects) next to a **zero-trust serving plane**
+that exchanges only ciphertexts and public evaluation keys.
+
+Two properties are non-negotiable and shape every route below:
+
+1. the serving process never receives, parses or logs a feature row;
+2. every number says which of the three claims it is — `clear` (concrete-ml's quantised graph
+   with FHE disabled), `simulate` (the compiled circuit replayed in the Virtual Library) or
+   `execute` (keygen + real ciphertext evaluation).
+
+## Layers
+
+| Layer | Code | May import | Runs |
+| :--- | :--- | :--- | :--- |
+| Core library | `hesurrogate/` | numpy/pandas/concrete/torch (lazily) | anywhere |
+| Control plane | `api/` | `hesurrogate`, FastAPI, `requirements-api.txt` | server side, plaintext search |
+| Serving plane | `hesurrogate.runtime.server`, `hesurrogate.serve_fhe` | the library only | ciphertexts only |
+| Clients | `hesurrogate.runtime.client`, `hesurrogate_mcp/`, `webui/` | HTTP | client side |
+
+`import hesurrogate` still pulls neither `concrete` nor `torch`; `api/` is a host
+application, installed by `pip install ".[api]"`, not part of the wheel.
+
+## Decisions
+
+**Port the infrastructure, write the FHE layer.** `config`, `safety`, `auth`, `acl`, `audit`,
+`jobs`, `compute`, `logs`, `uploads`, `isolation`, `ratelimit`, `eda`, `preprocessing`,
+`preflight`, `reports` came from the reference implementation with the `SKSURROGATE_` prefix
+renamed and the storage layout rebased. Everything FHE-specific (search translation,
+compilation, bundles, gates, keys, inference) is new, because the library surface differs at
+every point that matters.
+
+**A job is the unit of compile-bearing work.** concrete-python's tracer is main-thread-local,
+so a search, a compilation or any diagnostic that needs a compiled circuit runs in a spawned
+child (`isolation="process"` or `hesurrogate.control.worker.run_in_subprocess`). A FastAPI
+handler that compiled in its threadpool would raise
+`AttributeError: '_thread._local' object has no attribute 'stack'` — measured, not theorised.
+
+**One error envelope.** `{detail, status, error, request_id}` for every deliberate failure;
+`X-Request-ID` is echoed (and honoured when supplied) on every response, including 401s
+produced by the auth middleware.
+
+**Diagnostics recompile, and say so.** A compiled circuit cannot be pickled, so a bundle
+loaded from disk has the fitted quantised model and no circuit. `load_compiled_bundle`
+recompiles it on the calibration partition the manifest recorded and returns
+`circuit_provenance.recompiled: true` with the reason. Approximately-rounded circuits are not
+reproducible across compiles, so claiming to describe the shipped machine code would be a lie.
+
+**Evaluation keys are bound, not just stored.** `keys/<user>/<task>/<version>/<uid>.ek` plus a
+JSON binding of (user, task, resolved version, arch, bytes, sha256, timestamps). A key for
+another version is a 409; another user's key is a 403; a key_uid plus an inline key is a 409.
+Caps: `HESURROGATE_MAX_EVAL_KEY_MB` (512), `HESURROGATE_MAX_KEYS_PER_TASK` (8), and a TTL
+swept on every touch (`HESURROGATE_KEY_TTL_HOURS`, 24).
+
+**Refuse what this pin cannot execute.** `ciphertext_format="tfhe-rs"` is rejected with 422
+*before* a job exists: on concrete-python 2.10 the radix format compiles but predicts wrong
+labels and its bridge panics (Phase 7 measured this). `rounding_threshold_bits` is rejected
+for `concrete.ml.sklearn` terminals, whose `compile()` has no such parameter.
+
+**Hybrid is mounted, not re-implemented.** concrete drives its own hybrid protocol at the app
+root (`/list_shapes`, `/get_client`, `/add_key`, `/compute`), so each `.hybridbundle` is
+mounted at `/api/hybrid/<model_name>`, keeping the client contract intact.
+
+**Rejected on purpose.** Server-side live drift monitoring, live row explanations, automated
+retraining, authenticated /predict over plaintext, heterogeneous stacking ensembles, recursive
+encrypted forecasting, and private-key custody. `/api/policy` publishes the list as data, so a
+client cannot invent a route and assume it exists.
+
+## Measured
+
+One run of [`benchmarks/api_flow.py`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/api_flow.py)
+on this host (`linux/x86_64`, `concrete-ml 1.9.0` / `concrete-python 2.10.0`, 80 rows × 4
+features, `n_bits=4`, 2-evaluation search, `LogisticRegression`). Full record:
+`benchmarks/api_flow.json`.
+
+| Measurement | Value |
+| :--- | ---: |
+| Partition upload (60–80 row CSV, incl. sha256) | 7.8 ms |
+| EDA tier 2 payload | 13.7 ms |
+| Search job (2 evaluations, cv=2, compile per fold) | 2.55 s |
+| Compilation job (calibrate → compile → verify) | 2.03 s |
+| — compilation itself (the stage's own counter) | 0.049 s |
+| Gate evaluation (recompile + 5 verdicts) | 2.2 s |
+| Client keygen | 1.11 s |
+| Client encrypt, 5 rows | 10.0 ms (2.0 ms/row) |
+| Ciphertext bytes per row | 360 B |
+| Client decrypt, 5 rows | 4.3 ms |
+| Serialized evaluation key | 64 B (linear circuit) |
+| `preprocessor.joblib` / `client.zip` / `server.zip` | 946 B / 2.7 KB / 2.4 KB |
+| Manifest (schema v2) | 7.4 KB |
+| Client-specs archive | 5.2 KB |
+| Circuit: max integer bit-width / PBS count | 12 bits / 0 |
+| Accuracy clear vs simulated | 1.000 / 1.000 (Δ = 0.000) |
+| Encrypted labels vs simulated (5 rows) | equal |
+
+Two of those numbers are worth keeping in context: the evaluation key is 64 bytes only because
+this circuit is linear (tree circuits generate megabyte-scale bootstrap keys — see
+`benchmarks/p6_serving.json`), and the job latencies are dominated by interpreter startup and
+a recompile, not by the circuit work.
+
+Test-verified facts that are not timings:
+
+* a tampered `server.zip` is refused by `verify_he_bundle` (fail-closed) and the HTTP route
+  reports `verified: false` with the failing artifact named;
+* an encrypted round trip reproduces the simulated decisions exactly for this linear 4-bit
+  circuit (`tests/api/test_e2e_workflow.py`, marked `fhe_execute`);
+* a second upload of an existing partition name is a 409, and a transform leaves the source
+  partition's SHA-256 unchanged;
+* promotion records the `os`/`arch`/`device` it checked, and refuses a circuit built for
+  another architecture unless the caller asks for a record-only move.
+
+## Deliberate non-goals
+
+* **No plaintext `/predict`.** The migration guide maps SKSurrogate's route to
+  `client-specs` + `predict-fhe`; there is no compatibility shim, because a shim would be the
+  one endpoint that leaks features.
+* **No server-side monitoring or row-level explanations.** Both need plaintext; the client SDK
+  exposes them as hooks instead.
+* **No multi-worker deployment.** The job manager is in-process, so `--workers 1` is the
+  documented topology; scaling is by replicas with a shared registry, not by threads.
+* **No automatic promotion.** Gates return verdicts; a human (or a script) promotes.
+
+## Honest gaps
+
+* **The control plane is single-process.** Job records, the log ring buffer and the runtime
+  pool all live in the process. A second worker would each own half the jobs.
+* **Only numeric matrices are searchable.** A partition with categorical feature columns is
+  refused with the column names: categorical encoders are not wired into the search yet
+  (`client_steps` supports scaling only). The pre-flight estimates the one-hot width a future
+  encoder would produce.
+* **Diagnostics pay a recompile.** Every explainability, fidelity, comparison and gate request
+  reloads the bundle and recompiles (~2 s here). A circuit cache keyed by (version, inputset
+  fingerprint) is the obvious next step; it is not implemented.
+* **`serve_fhe` keeps keys in memory.** A restart drops them, which is fine for one bundle and
+  a few clients, and wrong for a fleet.
+* **PDF reports need LuaLaTeX on the host.** The Markdown/JSON/ZIP exports do not, and the
+  container image does not install TeX by default (the plan's LuaLaTeX image is a separate
+  build target that has not been added here).
+* **No WebSocket status push beyond job polling.** The stream route exists
+  (`/api/jobs/{id}/stream`), but the dashboard still polls.

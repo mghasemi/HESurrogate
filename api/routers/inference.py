@@ -197,6 +197,17 @@ async def predict_fhe(
         raise HTTPException(status_code=400, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+    except RuntimeError as error:
+        # concrete raises RuntimeError ("Failed to deserialize TransportValue") for bytes
+        # that are not a serialized ciphertext for this circuit. That is a client error,
+        # not a server fault, so it must not surface as a 500.
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "the payload is not a serialized ciphertext for this circuit "
+                f"({type(error).__name__}: {error})"
+            ),
+        ) from error
     elapsed_ms = (time.perf_counter() - started) * 1000.0
     return Response(
         content=body,

@@ -3,6 +3,7 @@
 # read from disk but deliberately excluded from version control; README.md and
 # AGENTS.md point at their local paths.
 /hesurrogate_implementation_plan.md
+/hesurrogate_api_implementation_plan.md
 /ConcreteDocs/
 
 # ---- Python ----
@@ -96,3 +97,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# ---- Local agent workspace (plans, scratch) ----
+.hermes/
