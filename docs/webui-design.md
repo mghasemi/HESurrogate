@@ -1017,3 +1017,80 @@ Vite dev server and `--profile prod` serves the compiled SPA from the runtime im
   documented in `docker/README.md`); the new Node build stage does not change that.
 - **Plan title mentions accessibility**; what shipped is semantic-role testing plus the
   policy labels/aria attributes already in the pages, not a dedicated WCAG audit.
+
+## P9 — Multi-dataset cohort EDA pages
+
+Three lazy-loaded pages under the "1. Data" sidebar group expose the plaintext cohort-EDA
+endpoints (`POST /api/datasets/{task}/compare`, `POST .../linkage`,
+`GET .../cohort-report`):
+
+- **Dataset Compare** (`/compare`, `webui/src/pages/Compare.tsx`): partition multi-select
+  (default `train` + preferred `validation`/`val`/`calibration`/`test`, else the next
+  partition), reference baseline, target override, correction/alpha/seed/row/column caps,
+  joint/support toggles and permutation count. Renders overview (with flagged-pair
+  major/medium count), schema (type mismatches, missingness, target composition and total
+  variation, numeric FHE brackets with outside-reference share), marginal block (omnibus
+  table, K×K flagged/significant matrix with tone shading, consolidated feature table,
+  flagged pairs), joint block (correlation, energy/RBF-MMD, PERMANOVA, PCA), support table,
+  provenance and claims/limitations. Table bodies are capped at 25 rows with a note.
+- **Dataset Linkage** (`/linkage`, `webui/src/pages/Linkage.tsx`): left/right partition,
+  `discover`/`exact` mode, optional candidate-column checkboxes, comma-separated composite
+  keys, target override, numeric tolerance and bounded-example/bootstrap caps. Discover
+  renders primary-key statistics per side, composite keys, inclusion dependencies and
+  renamed-column proposals; exact additionally renders matched/unmatched stat tiles,
+  cardinality/fan-out, conflict matrix with per-column examples, matched-vs-unmatched
+  selection-bias cards (flagged features) and leakage flags. Fuzzy/probabilistic linkage is
+  stated as unavailable.
+- **Cohort Report** (`/cohort-report`, `webui/src/pages/CohortReport.tsx`): same dataset and
+  analysis controls plus an optional linkage block (partition pair and optional keys,
+  validating that keys are given as a pair). Generates the JSON payload (`fmt=json`), renders
+  the Markdown in a scrollable `<pre>` with payload summary, downloads `.md` client-side
+  from the generated Markdown, and downloads `.zip`/`.pdf` as blobs; LuaLaTeX 503 errors are
+  surfaced inline and the PDF button shows a pending state.
+
+Supporting modules: `webui/src/api/cohort.ts` (typed calls and report query serialization)
+plus cohort interfaces in `api/types.ts`; `pages/cohortHelpers.ts` (partition loading,
+defaults, formatting, key parsing, download/cell helpers); `pages/cohortShared.tsx`
+(`PlaintextBanner`, `PartitionMultiSelect`, `FlagBadges`). Routes and sidebar entries added
+in `App.tsx` and `layout/navigation.ts` (`GitCompare`, `ArrowLeftRight`, `FileText` icons).
+All three pages use the task from the top-bar picker, show an `EmptyState` without a task,
+and display a plaintext/no-FHE-claim banner.
+
+### Tests
+
+| File | Coverage |
+| :--- | :--- |
+| `src/api/cohort.test.ts` | Endpoint paths, task-name encoding, body pass-through, report query serialization for `json`/`md`/`zip`/`pdf` |
+| `src/pages/Compare.test.tsx` | Empty state, default request body, joint/support toggles and rendered sections, reference/correction/seed propagation, <2-selection guard, API error |
+| `src/pages/Linkage.test.tsx` | Discover rendering (keys, dependencies, renamed proposals), exact-mode key validation and composite-key parsing, column filter, join diagnostics (conflicts, examples, selection bias, leakage), API error |
+| `src/pages/CohortReport.test.tsx` | Preview request and Markdown render, client-side `.md` download, paired-linkage-key validation with joint/support toggles, ZIP download, LuaLaTeX 503 inline error |
+
+### Measured (2026-12-22)
+
+| Check | Result |
+| :--- | :--- |
+| `npm run test` (Vitest) | **76 tests / 12 files** pass (was 59 / 8); 17 new tests across 4 files |
+| `npm run build` / `npm run lint` | clean (`tsc -b && vite build`; oxlint exit 0, zero warnings) |
+| Live API + built SPA smoke | uvicorn on `:8023` with a throwaway `HESURROGATE_API_HOME`, task `cohort-smoke` with 5 partitions (120×5 train/drifted/test + parent/child) and `api/webui.py` serving `webui/dist` |
+| Compare live | Default selection switched to `train`+`drifted` with joint+support; marginal family 4, omnibus for `cat`/`x1` significant, matrix `2 / 2` on the drifted/train pair, joint+support sections rendered |
+| Linkage live | `parent`→`child` exact join on `id`: 60 joined rows, 60/120 left matched, 1:1 fan-out, `status` 15/60 conflicts with 5 examples, left selection-bias feature `x` flagged (`psi_major`, `cliffs_delta_medium`), leakage flags rendered |
+| Report live | Markdown preview rendered from JSON payload (`# Cohort EDA report — cohort-smoke`); `Download source .zip` produced `Downloaded cohort-cohort-smoke.zip`; no error note; zero window error/unhandledrejection events |
+| Sidebar | "1. Data" group lists Dataset Compare, Dataset Linkage, Cohort Report directly after Datasets |
+
+### Honest gaps (P9)
+
+- **Markdown preview is raw text** in a `<pre>`; no Markdown renderer dependency was added.
+- **No Playwright/E2E spec for the cohort pages**; the browser walkthrough above was a local
+  smoke run, not a CI scenario. Component tests mock the API; the live smoke covered real
+  requests, not automated assertions.
+- **Downloads use current form parameters**, not the parameters of the last preview: if the
+  user edits fields after previewing, `.zip`/`.pdf` reflect the edited values (the `.md`
+  button downloads the previewed text).
+- **Joint pairwise p-values are uncorrected** in the UI (the backend documents
+  multiplicity families; the page shows the correction/family size and the caveats list).
+- **Same-task cohorts only, exact linkage only**: cross-task dataset selection and
+  fuzzy/probabilistic linkage are not offered.
+- **No URL-synced state** for the cohort controls (unlike the Preprocessing tabs); refresh
+  resets selections/options.
+- **PDF remains a synchronous request**: a real cohort takes tens of seconds to compile with
+  LuaLaTeX; the button shows a pending state but there is no job/progress stream.

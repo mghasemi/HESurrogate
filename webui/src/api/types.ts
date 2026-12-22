@@ -969,3 +969,467 @@ export interface CorrelationMatrixResponse {
   row_count: number;
   interpretation?: Record<string, unknown>;
 }
+
+/* ------------------------------------------------------------------ */
+/* Multi-dataset (cohort) EDA and linkage                              */
+/* ------------------------------------------------------------------ */
+
+export interface CohortCompareRequest {
+  datasets: string[];
+  reference?: string | null;
+  features?: string[] | null;
+  target?: string | null;
+  alpha?: number;
+  correction?: "bh" | "holm" | "none";
+  max_rows?: number | null;
+  max_columns?: number;
+  seed?: number;
+  include_joint?: boolean;
+  include_support?: boolean;
+  n_permutations?: number;
+  kernel_max_rows?: number;
+  support_max_rows?: number;
+}
+
+export interface CohortOverviewRow {
+  dataset: string;
+  rows: number;
+  columns: number;
+  duplicate_rows: number;
+  duplicate_rate: number;
+  schema_hash: string;
+}
+
+export interface CohortFeatureRow {
+  column: string;
+  kind?: string | null;
+  reason?: string | null;
+  n_reference?: number | null;
+  n_current?: number | null;
+  raw_p?: number | null;
+  q_value?: number | null;
+  flagged?: boolean;
+  flags?: string[];
+  significant?: boolean;
+  [key: string]: unknown;
+}
+
+export interface CohortOmnibusRow {
+  column: string;
+  kind?: string | null;
+  test?: string | null;
+  p_method?: string | null;
+  statistic?: number | null;
+  df?: number | null;
+  raw_p?: number | null;
+  q_value?: number | null;
+  significant?: boolean;
+  effect?: number | null;
+  effect_measure?: string | null;
+  reason?: string | null;
+  [key: string]: unknown;
+}
+
+export interface CohortMatrixCell {
+  dataset: string;
+  flagged_features: number;
+  significant_features: number;
+  tested_features: number;
+  self?: boolean;
+}
+
+export interface CohortMatrixRow {
+  dataset: string;
+  cells: CohortMatrixCell[];
+}
+
+export interface CohortPairSummary {
+  reference: string;
+  current: string;
+  family_size: number;
+  features: CohortFeatureRow[];
+  [key: string]: unknown;
+}
+
+export interface CohortConsolidatedFeature {
+  column: string;
+  kind?: string | null;
+  pairwise_tested?: number;
+  flagged_pairs?: number;
+  flagged?: boolean;
+  flags?: string[];
+  max_effect?: number | null;
+  max_effect_measure?: string | null;
+  max_effect_pair?: string[] | null;
+  omnibus_test?: string | null;
+  omnibus_raw_p?: number | null;
+  omnibus_q_value?: number | null;
+  omnibus_significant?: boolean;
+  omnibus_effect?: number | null;
+  reason?: string | null;
+  [key: string]: unknown;
+}
+
+export interface CohortFlagEntry {
+  column: string;
+  reference: string;
+  current: string;
+  flags: string[];
+}
+
+export interface CohortMarginalBlock {
+  datasets?: string[];
+  reference?: string;
+  target?: string | null;
+  correction: string;
+  alpha: number;
+  family_size: number;
+  omnibus_family_size: number;
+  thresholds?: Record<string, Record<string, number>>;
+  omnibus: CohortOmnibusRow[];
+  pairwise: {
+    family_size: number;
+    pairs: CohortPairSummary[];
+    matrix: CohortMatrixRow[];
+  };
+  features: CohortConsolidatedFeature[];
+  flags: CohortFlagEntry[];
+  scope?: string;
+  caveats?: string[];
+}
+
+export interface CohortSchemaBlock {
+  columns?: {
+    common?: string[];
+    union?: string[];
+    only?: Record<string, string[]>;
+    truncated?: boolean;
+  };
+  type_mismatches?: Array<{
+    column: string;
+    types: Record<string, string | null>;
+    reason: string;
+  }>;
+  missingness?: Array<{
+    column: string;
+    role?: string;
+    datasets: Record<string, number>;
+    max_rate?: number;
+    spread?: number;
+  }>;
+  target?: {
+    column?: string | null;
+    present?: Record<string, boolean>;
+    composition?: Record<
+      string,
+      { n: number; n_unique: number; counts: Record<string, number>; shares: Record<string, number> } | null
+    >;
+    total_variation?: Record<string, number | null>;
+  };
+  numeric_ranges?: Array<{
+    column: string;
+    datasets: Record<
+      string,
+      { count: number; min: number | null; max: number | null; deciles?: number[] | null; reason?: string }
+    >;
+    outside_reference_share?: Record<string, number | null>;
+  }>;
+  provenance?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface CohortJointBlock {
+  correlations?: Array<{
+    reference: string;
+    current: string;
+    features: string[];
+    n_reference: number;
+    n_current: number;
+    frobenius: number | null;
+    max_abs_difference: number | null;
+    raw_p: number | null;
+    reason?: string | null;
+    [key: string]: unknown;
+  }>;
+  distance?: Array<{
+    reference: string;
+    current: string;
+    features: string[];
+    energy?: { statistic: number | null; raw_p: number | null };
+    mmd?: { statistic: number | null; bandwidth: number | null; raw_p: number | null };
+    reason?: string | null;
+    [key: string]: unknown;
+  }>;
+  permanova?: {
+    distance?: string | null;
+    features?: string[];
+    statistic?: number | null;
+    raw_p?: number | null;
+    df_between?: number | null;
+    df_within?: number | null;
+    n_total?: number;
+    n_datasets?: number;
+    n_permutations?: number;
+    reason?: string | null;
+    [key: string]: unknown;
+  };
+  pca?: {
+    features?: string[];
+    n_components?: number;
+    explained_variance_ratio?: number[];
+    scores?: Record<string, number[][]>;
+    n_per_dataset?: Record<string, number>;
+    reason?: string | null;
+    [key: string]: unknown;
+  };
+  provenance?: Record<string, unknown>;
+}
+
+export interface CohortSupportEntry {
+  source: string;
+  target: string;
+  features: string[];
+  n_source: number;
+  n_target: number;
+  k?: number | null;
+  outside_rate?: number | null;
+  source_nn_p95?: number | null;
+  source_nn_median?: number | null;
+  target_to_source_quantiles?: { median: number; p90: number; p95: number; max: number } | null;
+  target_knn_mean_quantiles?: { median: number; p90: number; p95: number; max: number } | null;
+  reason?: string | null;
+  [key: string]: unknown;
+}
+
+export interface CohortSupportBlock {
+  k?: number;
+  support: CohortSupportEntry[];
+  provenance?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface CohortCompareResponse {
+  mode: string;
+  task_name: string;
+  datasets: string[];
+  reference: string;
+  target: string | null;
+  generated_at?: string;
+  schema: CohortSchemaBlock;
+  overview: CohortOverviewRow[];
+  marginal: CohortMarginalBlock;
+  joint?: CohortJointBlock;
+  support?: CohortSupportBlock;
+  provenance?: Record<string, unknown>;
+}
+
+export interface CohortLinkageRequest {
+  left: string;
+  right: string;
+  mode?: "discover" | "exact";
+  columns?: string[] | null;
+  left_key?: string | string[] | null;
+  right_key?: string | string[] | null;
+  target?: string | null;
+  numeric_tolerance?: number;
+  max_examples?: number;
+  selection_bias_bootstrap?: number;
+  max_bias_columns?: number;
+  seed?: number;
+}
+
+export interface CohortKeyStatsRow {
+  column: string;
+  rows: number;
+  null_count: number;
+  null_rate: number;
+  n_unique: number;
+  uniqueness_rate: number;
+  duplicate_rows: number;
+  max_rows_per_key: number;
+  mean_rows_per_key?: number | null;
+  exact_key: boolean;
+  candidate: boolean;
+}
+
+export interface CohortInclusionDependency {
+  child_side: string;
+  child_column: string;
+  parent_side: string;
+  parent_column: string;
+  matched_rows: number;
+  child_non_null_rows: number;
+  child_null_count: number;
+  coverage: number | null;
+  orphan_rows: number;
+  orphan_rate: number | null;
+  n_distinct_child: number;
+  n_distinct_parent: number;
+  overlap_distinct: number;
+  jaccard: number | null;
+  cardinality: string;
+  child_exact_key: boolean;
+  parent_exact_key: boolean;
+  child_max_rows_per_key: number;
+  parent_max_rows_per_key: number;
+}
+
+export interface CohortRenamedColumn {
+  left_column: string;
+  right_column: string;
+  name_similarity: number;
+  value_overlap: number | null;
+  jaccard: number | null;
+  shared_distinct: number;
+  reason: string;
+}
+
+export interface CohortConflictRow {
+  column: string;
+  comparable_rows: number;
+  agree_rows: number;
+  conflict_rows: number;
+  agree_rate: number | null;
+  null_mismatch_rows: number;
+  both_null_rows: number;
+  examples: Array<{
+    left_key: Record<string, unknown>;
+    right_key: Record<string, unknown>;
+    left_value: unknown;
+    right_value: unknown;
+  }>;
+}
+
+export interface CohortSelectionBiasSide {
+  matched_rows: number;
+  unmatched_rows: number;
+  features: CohortFeatureRow[];
+  family_size: number;
+  flagged_features: string[];
+  reason?: string | null;
+}
+
+export interface CohortJoinDiagnostics {
+  left_rows: number;
+  right_rows: number;
+  left_key: string[];
+  right_key: string[];
+  joined_rows: number;
+  cardinality: string;
+  left: {
+    rows: number;
+    matched_rows: number;
+    unmatched_rows: number;
+    orphan_rows: number;
+    matched_rate: number;
+    null_key_rows: number;
+    duplicate_key_rows: number;
+    [key: string]: unknown;
+  };
+  right: {
+    rows: number;
+    matched_rows: number;
+    unmatched_rows: number;
+    orphan_rows: number;
+    matched_rate: number;
+    null_key_rows: number;
+    duplicate_key_rows: number;
+    [key: string]: unknown;
+  };
+  fan_out: {
+    max_right_rows_per_left_row: number;
+    mean_right_rows_per_left_row: number | null;
+    max_left_rows_per_right_row: number;
+    mean_left_rows_per_right_row: number | null;
+    one_to_one: boolean;
+  };
+  shared_columns: string[];
+  conflict_matrix: CohortConflictRow[];
+  selection_bias: {
+    left: CohortSelectionBiasSide;
+    right: CohortSelectionBiasSide;
+  };
+  leakage: {
+    target?: string | null;
+    flagged: boolean;
+    join_keys: Array<{ side: string; column: string; reason: string }>;
+    flagged_columns: Array<{
+      side: string;
+      column: string;
+      reason: string;
+      evidence?: Record<string, unknown>;
+    }>;
+  };
+  provenance?: Record<string, unknown>;
+}
+
+export interface CohortLinkageKeys {
+  left_rows: number;
+  right_rows: number;
+  columns?: {
+    left: string[];
+    right: string[];
+    common: string[];
+    only_left: string[];
+    only_right: string[];
+    truncated?: boolean;
+  };
+  primary_keys: {
+    left: CohortKeyStatsRow[];
+    right: CohortKeyStatsRow[];
+  };
+  composite_keys: {
+    left: Array<{ columns: string[]; rows: number; n_unique: number; exact_key: boolean }>;
+    right: Array<{ columns: string[]; rows: number; n_unique: number; exact_key: boolean }>;
+  };
+  inclusion_dependencies: CohortInclusionDependency[];
+  renamed_columns: CohortRenamedColumn[];
+  provenance?: Record<string, unknown>;
+}
+
+export interface CohortLinkageResponse {
+  mode: string;
+  task_name: string;
+  left: string;
+  right: string;
+  analysis: "discover" | "exact";
+  target?: string | null;
+  keys: CohortLinkageKeys;
+  join: CohortJoinDiagnostics | null;
+}
+
+export interface CohortReportParams {
+  datasets: string;
+  reference?: string;
+  target?: string;
+  fmt?: "md" | "json" | "pdf" | "zip";
+  alpha?: number;
+  correction?: "bh" | "holm" | "none";
+  max_rows?: number | null;
+  max_columns?: number;
+  seed?: number;
+  include_joint?: boolean;
+  include_support?: boolean;
+  n_permutations?: number;
+  kernel_max_rows?: number;
+  support_max_rows?: number;
+  left?: string;
+  right?: string;
+  left_key?: string;
+  right_key?: string;
+}
+
+export interface CohortReportPayload extends CohortCompareResponse {
+  linkage?: {
+    left: string;
+    right: string;
+    keys: CohortLinkageKeys;
+    join: CohortJoinDiagnostics | null;
+  };
+}
+
+export interface CohortReportJson {
+  markdown: string;
+  payload: CohortReportPayload;
+  mode: string;
+}

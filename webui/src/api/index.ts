@@ -18,6 +18,7 @@ export * from "./auth";
 export * from "./jobs";
 export * from "./logs";
 export * from "./datasets";
+export * from "./cohort";
 export * from "./experiments";
 export * from "./compilation";
 export * from "./bundles";

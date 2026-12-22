@@ -1,14 +1,17 @@
 /** Sidebar navigation model: the six groups and page titles (Web UI plan §2 Phase 0 item 3). */
 
 import {
+  ArrowLeftRight,
   Boxes,
   ClipboardCheck,
   Cpu,
   Database,
   Eraser,
+  FileText,
   FlaskConical,
   FolderKanban,
   Gauge,
+  GitCompare,
   KeyRound,
   LayoutDashboard,
   Lightbulb,
@@ -38,6 +41,9 @@ export const NAV_GROUPS: Array<{ label: string; items: NavEntry[] }> = [
     label: "1. Data",
     items: [
       { to: "/datasets", label: "Datasets", icon: Database },
+      { to: "/compare", label: "Dataset Compare", icon: GitCompare },
+      { to: "/linkage", label: "Dataset Linkage", icon: ArrowLeftRight },
+      { to: "/cohort-report", label: "Cohort Report", icon: FileText },
       { to: "/preprocessing", label: "Data Preprocessing", icon: Eraser },
       { to: "/features", label: "Feature Analysis", icon: Sigma },
       { to: "/design", label: "Experiment Design", icon: Ruler },

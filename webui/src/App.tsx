@@ -12,6 +12,9 @@ import { TaskProvider } from "./layout/tasks";
 const DashboardPage = lazy(() => import("./pages/Dashboard"));
 const ProjectsPage = lazy(() => import("./pages/Projects"));
 const DatasetsPage = lazy(() => import("./pages/Datasets"));
+const ComparePage = lazy(() => import("./pages/Compare"));
+const LinkagePage = lazy(() => import("./pages/Linkage"));
+const CohortReportPage = lazy(() => import("./pages/CohortReport"));
 const PreprocessingPage = lazy(() => import("./pages/Preprocessing"));
 const FeatureAnalysisPage = lazy(() => import("./pages/FeatureAnalysis"));
 const DesignPage = lazy(() => import("./pages/Design"));
@@ -44,6 +47,9 @@ export default function App() {
                   <Route index element={<DashboardPage />} />
                   <Route path="projects" element={<ProjectsPage />} />
                   <Route path="datasets" element={<DatasetsPage />} />
+                  <Route path="compare" element={<ComparePage />} />
+                  <Route path="linkage" element={<LinkagePage />} />
+                  <Route path="cohort-report" element={<CohortReportPage />} />
                   <Route path="preprocessing" element={<PreprocessingPage />} />
                   <Route path="features" element={<FeatureAnalysisPage />} />
                   <Route path="design" element={<DesignPage />} />

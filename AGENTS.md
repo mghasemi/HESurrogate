@@ -83,7 +83,7 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 Current suite size (2026-12-22, measured on the dev host): **433** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute"`), **12** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **445** collected; plus **59** Vitest tests (8 files) in `webui/`.
+(`fhe_compile`/`fhe_execute`), **445** collected; plus **76** Vitest tests (12 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -320,6 +320,17 @@ the Docs.
     (~2 s for a 4-bit logistic regression); `serve_fhe` keeps keys in memory; no LuaLaTeX in
     the default image; the dashboard still polls instead of using the WebSocket stream.
 - **Web UI plan — complete (P0–P8), tracked in Vikunja project 44.**
+  * **P9 — complete (cohort-EDA pages).** `webui/src/pages/Compare.tsx`, `Linkage.tsx`,
+    `CohortReport.tsx` (+ `cohortHelpers.ts`, `cohortShared.tsx`), wired to
+    `POST /api/datasets/{task}/compare`, `POST .../linkage` and
+    `GET .../cohort-report` through new `api/cohort.ts` + cohort types; routes `/compare`,
+    `/linkage`, `/cohort-report` under the Data sidebar group. New Vitest files
+    `api/cohort.test.ts`, `pages/Compare.test.tsx`, `Linkage.test.tsx`,
+    `CohortReport.test.tsx` (17 tests; total **76** Vitest / 12 files). Live smoke with
+    seeded `cohort-smoke` task verified compare (joint+support), exact join diagnostics and
+    report preview + ZIP download with zero page errors. Design + measured table + gaps:
+    `docs/webui-design.md` P9. Known limits: raw-Markdown preview, no E2E spec for cohort
+    pages, downloads follow current form params, same-task exact linkage only.
   * **P8 — complete (P8.1–P8.3).** Vitest component tests `pages/Preprocessing.test.tsx`
     (URL-synced tabs), `pages/Experiments.test.tsx` (FHE form validation + Pareto series;
     Recharts `ResponsiveContainer` fixed-frame in jsdom) and `pages/Registry.test.tsx`
