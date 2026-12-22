@@ -312,7 +312,28 @@ the Docs.
     (categorical encoders are not wired into the search); every diagnostic pays a recompile
     (~2 s for a 4-bit logistic regression); `serve_fhe` keeps keys in memory; no LuaLaTeX in
     the default image; the dashboard still polls instead of using the WebSocket stream.
-- **Web UI plan — tracked in Vikunja project 44 (P0–P8).**
+- **Web UI plan — complete (P0–P8), tracked in Vikunja project 44.**
+  * **P8 — complete (P8.1–P8.3).** Vitest component tests `pages/Preprocessing.test.tsx`
+    (URL-synced tabs), `pages/Experiments.test.tsx` (FHE form validation + Pareto series;
+    Recharts `ResponsiveContainer` fixed-frame in jsdom) and `pages/Registry.test.tsx`
+    (architecture-mismatch guard, approver serialization, recompile payload); `ci.yml` gains
+    a `webui` job (test/build/lint). Playwright `webui/e2e/fhe_workflow.spec.ts` +
+    `playwright.config.ts` start uvicorn :8013 (fresh throwaway `HESURROGATE_API_HOME`) and
+    Vite :5174 themselves and walk upload → 2-generation EOA DecisionTree (4 bits) → compile
+    → gates with encrypted sanity (5/5) → production promotion with 2 approvers → evaluation
+    key upload → `/predict-fhe` console → local decrypt (`e2e/helpers/client_artifacts.py`;
+    `generate_keys(force=False)` is required in a fresh process to load concrete's key
+    cache). **Bug fixed (`c617f69`)**: tree candidates report `n_bits` as
+    `{op_inputs, op_leaves}`; Promote-to-Bundle sent the dict as integer bounds and got 422 —
+    `candidateNBits()` now collapses int/dict/array for Tune, Promote and Bundles prefill,
+    pinned by a regression test. Docker: `docker/Dockerfile` builds `webui/dist` in a
+    `node:22-bookworm-slim` stage and the runtime image copies it to `/app/webui/dist`;
+    compose profiles `tools` (smoke/dev-test), `dev` (`hesurrogate-api` + `webui-dev` Vite on
+    :5174), `prod` (`hesurrogate-api` serving the SPA on :8013). Measured: 59 Vitest tests
+    (8 files), Playwright 1 passed in 21.8 s (keygen 1.63 s, eval key 33,520,536 B, labels
+    `[0,1]`), prod root 200 (uid 10001, healthy, image 3.72 GB), dev proxy `/api/health` 200
+    and HMR `page reload src/main.tsx`. Design + numbers: `docs/webui-design.md` P8,
+    `docker/README.md`.
   * **P0.1 — complete.** React 19 + TypeScript + Vite 8 workspace in `webui/` (Recharts for
     charts, React Router with `React.lazy` route chunks), dev server on :5174 proxying
     `/api` HTTP+WS to :8013 (`VITE_API_PROXY_TARGET` override); the control plane's

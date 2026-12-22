@@ -173,7 +173,7 @@ project. The plan file lives outside the repo (`~/Downloads/`); the existing
 | Project | **HESurrogate Web UI — React/Vite Control-Plane Frontend (P0–P8)** |
 | Project id | **44** |
 | Tasks | 35 (9 phase parents + 26 subtasks) |
-| State | P0.1–P0.3, P1.1–P1.4, P2.1–P2.3, P3.1–P3.3, P4.1–P4.2, P5.1–P5.2, P6.1–P6.2 and P7.1–P7.4 done (2026-12-21); P8 open |
+| State | P0.1–P8.3 done (2026-12-22); phase parent P8 to be closed by the tracker sync |
 
 | Plan item | Global task id |
 | :--- | ---: |

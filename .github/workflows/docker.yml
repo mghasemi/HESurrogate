@@ -13,9 +13,9 @@ name: Docker images
 on:
   push:
     branches: [main]
-    paths: ["docker/**", ".dockerignore", "requirements*.txt", "pyproject.toml"]
+    paths: ["docker/**", ".dockerignore", "requirements*.txt", "pyproject.toml", "webui/**"]
   pull_request:
-    paths: ["docker/**", ".dockerignore", "requirements*.txt", "pyproject.toml"]
+    paths: ["docker/**", ".dockerignore", "requirements*.txt", "pyproject.toml", "webui/**"]
   workflow_dispatch:
 
 concurrency:
@@ -55,6 +55,15 @@ jobs:
 
       - name: Runtime image starts and imports the stack
         run: docker run --rm hesurrogate:ci
+
+      - name: Runtime image carries the compiled Web UI
+        # P8.3 — the multi-stage node build must leave the SPA at /app/webui/dist;
+        # FastAPI serves it at / (api/webui.py) and falls back to the legacy
+        # dashboard only when it is absent.
+        run: >-
+          docker run --rm --entrypoint sh hesurrogate:ci -c
+          "test -f /app/webui/dist/index.html &&
+           grep -q 'assets/index-' /app/webui/dist/index.html"
 
       - name: Tier-1 suite inside the dev image
         # This is the real assertion: the containerised environment reproduces

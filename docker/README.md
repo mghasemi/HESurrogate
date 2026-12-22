@@ -4,8 +4,11 @@ Two targets from one `docker/Dockerfile` (build context = repository root):
 
 | Target | Purpose | Contains |
 | :--- | :--- | :--- |
-| `runtime` (default) | compile + serve FHE models | pinned stack, non-root user, **no** test tooling, `binutils` |
-| `dev` | CI and local iteration | the above + pytest/xdist/ruff + the test suite |
+| `runtime` (default) | compile + serve FHE models | pinned stack, non-root user, **no** test tooling, `binutils`, compiled React SPA at `/app/webui/dist` |
+| `dev` | CI and local iteration | the above stack + pytest/xdist/ruff + the test suite (no SPA) |
+
+A third build stage (`webui`, `node:22-bookworm-slim`) runs `npm ci && npm run build` and the
+runtime target copies its `dist/` — Node is not present in the runtime image.
 
 ```bash
 # runtime image (also runs a build-time compile smoke check)
@@ -15,10 +18,25 @@ docker build -f docker/Dockerfile --target runtime -t hesurrogate:dev .
 docker build -f docker/Dockerfile --target dev -t hesurrogate:dev-tools .
 docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:dev-tools
 
-# or via compose
-docker compose -f docker/docker-compose.yml build
-docker compose -f docker/docker-compose.yml run --rm hesurrogate-dev
+# or via compose profiles (Web UI P8.3)
+docker compose -f docker/docker-compose.yml --profile prod up -d      # API + SPA on :8013
+docker compose -f docker/docker-compose.yml --profile dev up          # API :8013 + Vite :5174
+docker compose -f docker/docker-compose.yml --profile tools build     # runtime + dev images
+docker compose -f docker/docker-compose.yml --profile tools run --rm hesurrogate-dev
 ```
+
+`hesurrogate-api` has no profile, so both `dev` and `prod` include it; `tools` hides the
+one-shot smoke and pytest services so `up` never launches the test suite. `webui-dev` mounts
+`../webui` into a `node:22-bookworm-slim` container with a named `node_modules` volume,
+runs `npm run dev -- --host 0.0.0.0`, and proxies `/api` to `http://hesurrogate-api:8013`.
+
+### Measured Web UI packaging (2026-12-22)
+
+| Check | Result |
+| :--- | :--- |
+| `--profile prod up` | `/api/ready` 200; `/` 200 (562 B, SPA title `HESurrogate Control Plane`); `/datasets` returns the same SPA index; JS asset 200; uid **10001**; healthcheck **healthy**; image **3.72 GB** |
+| `--profile dev up` | Vite **8.4.5** ready in **113 ms** (npm ci: 142 packages in 8 s); `/@vite/client` 200; `/src/main.tsx` transformed 200; `/api/health` through the proxy 200; HMR log `page reload src/main.tsx` after editing a source file |
+| Runtime smoke | `docker run --rm hesurrogate:api` → `hesurrogate 0.1.0.dev0 ready`; `hesurrogate:dev-tools` still builds |
 
 ## Platform support (measured 2026-12-21, not assumed)
 
@@ -66,7 +84,8 @@ local venv was verified against, at a fraction of the size.
 - Compiled circuits are **architecture-specific**; a `server.zip` produced in this `amd64` image
   cannot be executed on arm64 (see the registry rules in the plan §2 Phase 4.4).
 - Sizes measured after the first successful build: `runtime` **3.67 GB on disk** (957 MB compressed),
-  `dev` **3.73 GB** (971 MB) — dominated by `concrete` and CPU torch.
+  `dev` **3.73 GB** (971 MB) — dominated by `concrete` and CPU torch. After the Web UI stage
+  (P8.3) the runtime image is **3.72 GB** (the SPA adds ~1 MB; the Node stage is build-only).
 - `docker run … bash -l` drops `/opt/venv/bin` from `PATH` (a login shell re-reads the profile), so
   `python` then resolves to the base image's interpreter and `import concrete` fails. Use the default
   entrypoint, `--entrypoint python`, or a non-login `sh -c` when probing the image.

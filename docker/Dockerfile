@@ -20,6 +20,7 @@
 # alpine/musl would not.
 # -----------------------------------------------------------------------------
 ARG PYTHON_VERSION=3.11
+ARG NODE_VERSION=22
 ARG BASE_IMAGE=python:${PYTHON_VERSION}-slim-bookworm
 
 # -----------------------------------------------------------------------------
@@ -67,6 +68,20 @@ COPY requirements-dev.txt ./
 RUN /opt/venv/bin/python -m pip install --extra-index-url "${TORCH_INDEX}" -r requirements-dev.txt
 
 # -----------------------------------------------------------------------------
+# Stage 2b — Web UI production build (React/Vite)
+# -----------------------------------------------------------------------------
+# Built in a Node stage so the runtime image carries the compiled SPA only, not
+# node_modules. FastAPI serves webui/dist on :8013 (api/webui.py). The dev image
+# does not need this: it runs the Vite dev server on :5174 proxying to :8013.
+FROM node:${NODE_VERSION}-bookworm-slim AS webui
+
+WORKDIR /webui
+COPY webui/package.json webui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY webui ./
+RUN npm run build && test -f dist/index.html
+
+# -----------------------------------------------------------------------------
 # Stage 3 — runtime image (default target)
 # -----------------------------------------------------------------------------
 FROM base AS runtime
@@ -95,6 +110,8 @@ COPY pyproject.toml README.md LICENSE ./
 COPY hesurrogate ./hesurrogate
 COPY hesurrogate_mcp ./hesurrogate_mcp
 COPY api ./api
+# The compiled React control plane (Web UI P8.3); api/webui.py serves /app/webui/dist.
+COPY --from=webui /webui/dist ./webui/dist
 RUN /opt/venv/bin/python -m pip install --no-deps . \
     && useradd --create-home --uid 10001 --shell /usr/sbin/nologin hesurrogate \
     && mkdir -p /data \

@@ -20,6 +20,11 @@ dist
 ConcreteDocs/
 hesurrogate_implementation_plan.md
 webui/node_modules
+webui/dist
+webui/test-results
+webui/playwright-report
+webui/.e2e-api-home
+webui/e2e/.artifacts
 
 # Compiled FHE artifacts and keys are architecture-specific secrets/derived data.
 *.hebundle

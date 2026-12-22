@@ -873,3 +873,119 @@ append-only evidence trail and a cited draft synthesis.
 - Project task linkage is chosen at creation; there is no project-sharing UI (task sharing
   endpoints are implemented and tested; project ACL exists in the backend module but has no
   dedicated share routes in this pass).
+
+## P8 — Testing, Accessibility & Docker Packaging
+
+### Why
+
+P0–P7 built the UI pages; P8 turns them into a gated product: component/integration tests in
+the fast CI tier, one real browser walkthrough against a live control plane (including client
+keygen and encrypted inference), and container packaging where `--profile dev` serves the
+Vite dev server and `--profile prod` serves the compiled SPA from the runtime image.
+
+### Decisions
+
+- **Vitest + Testing Library (P8.1).** Three new page suites over mocked `../api` modules
+  (same pattern as `src/layout/layout.test.tsx`):
+  - `src/pages/Preprocessing.test.tsx` — URL-synced tabs: `?tab=quality` boots on the
+    Quality tab and requests EDA tier 2; clicking Transform writes `?tab=transform`, mounts
+    the transform panel only and fires no extra EDA call; an unknown tab falls back to
+    Overview.
+  - `src/pages/Experiments.test.tsx` — client-side FHE validation (`n_bits` ordering,
+    `max_depth` bounds, rounding field disabled until a rounding-capable terminal, EOA
+    exposing `max_generations`, `p_error`/`global_p_error` mutually exclusive), the submit
+    payload (`evaluation_mode: "simulate"`), and the Pareto scatter split into
+    `Pareto-optimal` and `Dominated` series across the bit-width/latency cost axis.
+    Recharts' `ResponsiveContainer` is given a fixed frame in jsdom (otherwise it measures
+    0×0) so the real `ScatterChart`/axes/legend render. Regression test pins the tree
+    `n_bits` dict fix (see Measured).
+  - `src/pages/Registry.test.tsx` — architecture-mismatch guard: MISMATCH tile and differing
+    field, recompile card, production promotion disabled with the mismatch note, staging
+    still promotable with unique approvers serialized (`alice, bob alice` → two names),
+    recompile request payload, and the matching-target path with production enabled.
+  - `.github/workflows/ci.yml` gains a `webui` job (`npm ci`, `npm run test`,
+    `npm run build` = `tsc -b && vite build`, `npm run lint`).
+- **Playwright (P8.2).** `webui/playwright.config.ts` starts both servers itself: uvicorn on
+  :8013 with a fresh `webui/.e2e-api-home` (wiped at start) and the Vite dev server on :5174
+  proxying `/api` to it. `e2e/fhe_workflow.spec.ts` drives the whole journey through the UI:
+  upload `train` (120 rows) + `calibration` (40 rows) CSV → 2-generation EOA `DecisionTree`
+  search at 4 bits → Promote to Bundle and wait for the compile job → Quality Gates with
+  encrypted sanity (5/5, `simulate+execute`) → promote to production with 2 unique
+  approvers (top-bar serving pill updates) → upload a client-generated evaluation key →
+  run `/predict-fhe` from the ciphertext console with 2 payloads → download the encrypted
+  result and decrypt it locally.
+  - `e2e/helpers/client_artifacts.py` is the client side (run with the venv Python and
+    `PYTHONPATH` stripped): downloads `client-specs`, keygens with `HEModelClient`,
+    serializes the **public** evaluation key, encrypts two calibration rows and decrypts the
+    console's response. The decrypt subcommand calls `generate_keys()` with `force=False`
+    because concrete loads key material from the key cache lazily on keygen; a fresh process
+    otherwise raises `AssertionError` in `Client.decrypt` ("keys not generated").
+  - `package.json` adds `@playwright/test` and `test:e2e`; `tsconfig.node.json` type-checks
+    the config and `e2e/**/*.ts`; browser-test outputs (`test-results/`,
+    `playwright-report/`, `.e2e-api-home/`, `e2e/.artifacts/`) are git-ignored.
+- **Docker (P8.3).** `docker/Dockerfile` adds a `webui` stage
+  (`node:22-bookworm-slim`, `npm ci`, `npm run build`) and the runtime target copies
+  `/webui/dist` to `/app/webui/dist`; `api/webui.py` already resolves that path under
+  `WORKDIR /app`. `docker/docker-compose.yml` gains profiles: `tools` (the `hesurrogate`
+  smoke and `hesurrogate-dev` test images, hidden so `up` never launches pytest),
+  `dev` (`hesurrogate-api` + `webui-dev`: node container bind-mounting `../webui` with a
+  named `node_modules` volume, `VITE_API_PROXY_TARGET=http://hesurrogate-api:8013`, Vite
+  `--host 0.0.0.0` on :5174), and `prod` (`hesurrogate-api` alone, serving the compiled
+  SPA on :8013). `hesurrogate-api` stays unprofiled so both profiles include it.
+  `.dockerignore` excludes the UI build/test outputs.
+- **Accessibility contract.** Component and E2E tests drive controls through semantic roles
+  and labels (`getByRole`, `getByLabelText`, `tab`/`aria-selected`, labelled form fields,
+  named buttons) rather than CSS selectors; no separate axe-core pass is wired (see gaps).
+- **Bug found and fixed during P8.2 (commit `c617f69`).** For tree terminals concrete-ml
+  reports candidate `n_bits` as `{"op_inputs": 4, "op_leaves": 4}`. The Experiments page
+  passed that object as `fhe_search_space.n_bits_min/max`, so Promote to Bundle failed with
+  HTTP 422 "Input should be a valid integer" for every tree estimator. `candidateNBits()`
+  now collapses int / dict / array shapes to the widest integer width for Tune, Promote to
+  Bundle and row state; the Bundles compile-drawer prefill uses the same collapse for
+  `manifest.fhe.n_bits`; types reflect the union. This is why the P8.2 walkthrough uses a
+  `DecisionTree` winner rather than only a linear model.
+
+### Measured (2026-12-22)
+
+| Check | Result |
+| :--- | :--- |
+| `npm run test` (Vitest) | **59 tests / 8 files** pass (was 48 / 5 before P8.1); 11 new component tests, 1 tree-`n_bits` regression included |
+| `npm run build` / `npm run lint` | clean (`tsc -b && vite build`; oxlint exit 0, no warnings in new files) |
+| `ruff check .` | clean (incl. `webui/e2e/helpers/client_artifacts.py`) |
+| `npm run test:e2e` | **1 passed in 21.8 s** (test body **20.3 s**), real API on :8013 + Vite proxy on :5174 |
+| E2E experiment | 2-generation EOA DecisionTree (4 bits) completed in **4.5 s**; 2 structure rows + 1 FHE-rescore winner (6-bit circuit, 15 PBS) |
+| E2E compile / gates | compile job **2.5 s**, `passed: true`, 4-bit tree bundle; gates with encrypted sanity **3.4 s**, **5/5 PASS**, mode `simulate+execute` |
+| E2E client/console | keygen **1.63 s**, public evaluation key **33,520,536 B**, payloads **360 B × 2**, encrypted result **66,137 B**, decrypted labels **`[0, 1]`** equal to the calibration reference |
+| `docker compose --profile prod up` | `/api/ready` 200; `/` 200 (562 B, `<title>HESurrogate Control Plane</title>`); `/datasets` returns the same SPA index; JS asset 200; container uid **10001**, healthcheck **healthy**; image **3.72 GB** |
+| `docker compose --profile dev up` | Vite **8.4.5** ready in **113 ms** (`npm ci`: 142 packages in 8 s); `/` 200 with `/@vite/client`; `/src/main.tsx` transformed 200; `/api/health` via the Vite proxy 200; HMR log `page reload src/main.tsx` after a source edit |
+| Runtime image smoke | `docker run --rm hesurrogate:api` → `hesurrogate 0.1.0.dev0 ready`; `hesurrogate:dev-tools` target still builds |
+
+### Deliberate non-goals for P8
+
+- No mocked-API replacement for the browser test: the Playwright run uses the real control
+  plane, real uvicorn subprocesses for compile/gates, and a real 4-bit DecisionTree circuit
+  (keygen + encrypted inference), because the whole point is the HTTP/ciphertext boundary.
+- No Playwright run in the fast CI tier: it keygens and executes a circuit, so it belongs to
+  the Tier-2/nightly class even though the document is ~20 s; `ci.yml` adds only the Vitest
+  job and `docker.yml` keeps building the runtime image (now including the Node stage).
+- No runtime dependency on Node: the production image contains only `dist/`; Node exists
+  solely in the build stage and in the `dev` compose profile.
+- No new backend endpoints: P8 exercised the P0–P7 surface unchanged.
+
+### Honest gaps
+
+- **Automated accessibility audit not wired.** Semantic roles/labels are asserted in tests,
+  but no axe-core/WCAG scan runs (contrast, landmark and ARIA-combination checks are
+  unmeasured); this is the obvious follow-up if accessibility is a release criterion.
+- **Playwright is not part of CI.** The E2E suite needs the 2.2 GB Python venv plus a
+  Chromium download; it is documented and verified locally, not scheduled in GitHub Actions
+  (adding it would make PRs download concrete-python/Chromium before the E2E gate).
+- **Dev compose downloads `node:22-bookworm-slim` and runs `npm ci` at every start**; the
+  node_modules named volume caches downloads but `npm ci` wipes/recreates it to keep
+  lockfile fidelity, costing ~8 s per start.
+- **No file-watching test in Docker beyond the measured Vite HMR log**; the healthcheck is
+  the API's own `/api/ready`, and the dev container has no healthcheck of its own.
+- **Prod image remains `linux/amd64` only** (upstream concrete-python aarch64 wheel gap
+  documented in `docker/README.md`); the new Node build stage does not change that.
+- **Plan title mentions accessibility**; what shipped is semantic-role testing plus the
+  policy labels/aria attributes already in the pages, not a dedicated WCAG audit.

@@ -3,9 +3,21 @@ name: hesurrogate
 # Development / serving compose file. The build context is the repository root
 # (`..`) because docker/Dockerfile copies the package sources from there.
 #
-#   docker compose -f docker/docker-compose.yml build
-#   docker compose -f docker/docker-compose.yml run --rm hesurrogate-dev pytest
-#   docker compose -f docker/docker-compose.yml up hesurrogate-api
+# Profiles (Web UI P8.3):
+#   --profile tools   hesurrogate smoke image + hesurrogate-dev Tier-1 test image
+#   --profile dev     hesurrogate-api (:8013) + webui-dev (hot-reload Vite on :5174,
+#                     proxying /api to http://hesurrogate-api:8013 inside the network)
+#   --profile prod    hesurrogate-api served on :8013 with the compiled React SPA baked
+#                     into the runtime image (multi-stage node build in docker/Dockerfile)
+#
+# `hesurrogate-api` has no profile so both `--profile dev up` and `--profile prod up`
+# (and a plain `up`) start it. One-shot tools are hidden behind `tools` so `up` never
+# launches the test suite or the smoke container.
+#
+#   docker compose -f docker/docker-compose.yml --profile tools build
+#   docker compose -f docker/docker-compose.yml --profile tools run --rm hesurrogate-dev pytest
+#   docker compose -f docker/docker-compose.yml --profile prod up hesurrogate-api
+#   docker compose -f docker/docker-compose.yml --profile dev up
 #
 # The split topology is a property of the *protocol*, not of the compose file: the client SDK
 # runs wherever the data lives, and the server only ever receives ciphertexts. The API service
@@ -14,6 +26,7 @@ name: hesurrogate
 services:
   # Runtime image: pinned FHE stack, non-root, no test tooling.
   hesurrogate:
+    profiles: ["tools"]
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -80,6 +93,7 @@ services:
 
   # Dev/test image: same pins plus pytest/ruff; runs the Tier-1 suite by default.
   hesurrogate-dev:
+    profiles: ["tools"]
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -92,5 +106,27 @@ services:
       - ../tests:/app/tests:ro
     command: ["pytest", "-m", "not fhe_compile and not fhe_execute", "-q"]
 
+  # Dev profile: hot-reload Vite on :5174 proxying /api to the API container. The
+  # host checkout is mounted so edits reload in the browser; node_modules lives in a
+  # named volume (the host's may have another platform's native binaries).
+  webui-dev:
+    image: node:22-bookworm-slim
+    profiles: ["dev"]
+    working_dir: /app/webui
+    environment:
+      VITE_API_PROXY_TARGET: "http://hesurrogate-api:8013"
+    volumes:
+      - ../webui:/app/webui
+      - webui-node-modules:/app/webui/node_modules
+    ports:
+      - "5174:5174"
+    depends_on:
+      - hesurrogate-api
+    command:
+      - "sh"
+      - "-c"
+      - "npm ci --no-audit --no-fund && npm run dev -- --host 0.0.0.0"
+
 volumes:
   hesurrogate-data:
+  webui-node-modules:
