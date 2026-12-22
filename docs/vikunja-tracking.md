@@ -109,3 +109,55 @@ whose acceptance gate is headless execution rather than pytest.
   scope invented while reviewing, and never delete a dead branch — close it with the reason.
 - Descriptions are pointers plus acceptance criteria, not copies of the plan body: the repo file
   stays canonical.
+
+## The API plan (`hesurrogate_api_implementation_plan.md`)
+
+The control-plane/serving API is a **second** plan and a **second** Vikunja project. It is
+described in `docs/api-design.md`; its measured snapshot is `benchmarks/api_flow.json`.
+
+| Field | Value |
+| :--- | :--- |
+| Project | **HESurrogate API — Control Plane & Serving (P0–P8)** |
+| Project id | **43** |
+| Tasks | 34 (9 phase parents + 25 subtasks) |
+| State | all delivered and closed (2026-12-21) |
+
+| Plan item | Global task id |
+| :--- | ---: |
+| `P0` | 1057 |
+| `P0.1` | 1058 |
+| `P0.2` | 1059 |
+| `P0.3` | 1060 |
+| `P1` | 1061 |
+| `P1.1` | 1062 |
+| `P1.2` | 1063 |
+| `P2` | 1064 |
+| `P2.1` | 1065 |
+| `P2.2` | 1066 |
+| `P2.3` | 1067 |
+| `P3` | 1068 |
+| `P3.1` | 1069 |
+| `P3.2` | 1070 |
+| `P4` | 1071 |
+| `P4.1` | 1072 |
+| `P4.2` | 1073 |
+| `P5` | 1074 |
+| `P5.1` | 1075 |
+| `P5.2` | 1076 |
+| `P5.3` | 1077 |
+| `P6` | 1078 |
+| `P6.1` | 1079 |
+| `P6.2` | 1080 |
+| `P6.3` | 1081 |
+| `P6.4` | 1082 |
+| `P7` | 1083 |
+| `P7.1` | 1084 |
+| `P7.2` | 1085 |
+| `P7.3` | 1086 |
+| `P8` | 1087 |
+| `P8.1` | 1088 |
+| `P8.2` | 1089 |
+| `P8.3` | 1090 |
+
+Same rule as above: ids are global, so check `project_id == 43` before writing, and never use
+the per-project `#index`.
