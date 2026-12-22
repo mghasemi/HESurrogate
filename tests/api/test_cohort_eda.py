@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from api.cohort import bh_adjust, compare_marginal, schema_comparison
+from api.cohort import bh_adjust, compare_many, compare_marginal, schema_comparison
 
 # --- deterministic fixtures ---------------------------------------------------------
 
@@ -440,3 +440,188 @@ def test_compare_marginal_rejects_bad_inputs():
         compare_marginal(frame, frame, correction="bogus")
     with pytest.raises(ValueError):
         compare_marginal(frame, frame, max_rows=-1)
+
+
+# --- Task 3: omnibus tests and the K x K pairwise matrix -----------------------------
+
+
+def test_compare_many_omnibus_matrix_and_reference_choice():
+    train = _base_frame(n=150, seed=1)
+    drifted = _shifted_numeric(train, delta=1.5)
+    categorical_shift = _shifted_categorical(train)
+    frames = {"a": train, "b": drifted, "c": categorical_shift}
+
+    payload = compare_many(frames, target="y", reference="b", seed=0)
+    assert json.dumps(payload, allow_nan=False)
+    assert payload["datasets"] == ["a", "b", "c"]
+    assert payload["reference"] == "b"
+    assert payload["correction"] == "bh"
+    assert payload["family_size"] == 9  # 3 features x 3 pairs
+    assert payload["pairwise"]["family_size"] == 9
+    assert payload["omnibus_family_size"] == 3
+
+    pairs = {
+        (entry["reference"], entry["current"]): entry
+        for entry in payload["pairwise"]["pairs"]
+    }
+    assert set(pairs) == {("b", "a"), ("a", "c"), ("b", "c")}
+    pair_rows = {
+        key: {row["column"]: row for row in entry["features"]} for key, entry in pairs.items()
+    }
+    assert pair_rows[("b", "a")]["x1"]["flagged"] is True
+    assert pair_rows[("b", "a")]["cat"]["flagged"] is False
+    assert pair_rows[("a", "c")]["x1"]["flagged"] is False
+    assert pair_rows[("a", "c")]["cat"]["flagged"] is True
+    assert pair_rows[("b", "c")]["x1"]["flagged"] is True
+    assert pair_rows[("b", "c")]["cat"]["flagged"] is True
+
+    omnibus = {row["column"]: row for row in payload["omnibus"]}
+    assert set(omnibus) == {"cat", "x1", "x2"}
+    assert omnibus["x1"]["test"] == "kruskal_wallis"
+    assert omnibus["x1"]["kind"] == "numeric"
+    assert omnibus["x1"]["n_datasets"] == 3
+    assert omnibus["x1"]["raw_p"] < 0.01
+    assert omnibus["x1"]["significant"] is True
+    assert omnibus["x1"]["effect_measure"] == "epsilon_squared"
+    assert omnibus["x1"]["effect"] > 0.0
+    assert set(omnibus["x1"]["per_dataset"]) == {"a", "b", "c"}
+
+    assert omnibus["cat"]["test"] == "chi_square"
+    assert omnibus["cat"]["kind"] == "categorical"
+    assert omnibus["cat"]["df"] == 6  # 3 datasets x 4 union levels
+    assert omnibus["cat"]["raw_p"] < 0.01
+    assert omnibus["cat"]["significant"] is True
+    assert omnibus["cat"]["effect_measure"] == "cramers_v"
+    assert omnibus["cat"]["effect"] > 0.1
+
+    assert omnibus["x2"]["raw_p"] > 0.05
+    assert omnibus["x2"]["significant"] is False
+
+    matrix = {
+        (row["dataset"], cell["dataset"]): cell
+        for row in payload["pairwise"]["matrix"]
+        for cell in row["cells"]
+    }
+    assert len(payload["pairwise"]["matrix"]) == 3
+    for name in ("a", "b", "c"):
+        assert matrix[(name, name)]["self"] is True
+        assert matrix[(name, name)]["flagged_features"] == 0
+    assert matrix[("a", "b")]["flagged_features"] == 1
+    assert matrix[("a", "c")]["flagged_features"] == 1
+    assert matrix[("b", "c")]["flagged_features"] == 2
+    for left in ("a", "b", "c"):
+        for right in ("a", "b", "c"):
+            assert (
+                matrix[(left, right)]["flagged_features"]
+                == matrix[(right, left)]["flagged_features"]
+            )
+            assert (
+                matrix[(left, right)]["significant_features"]
+                == matrix[(right, left)]["significant_features"]
+            )
+
+    consolidated = {row["column"]: row for row in payload["features"]}
+    assert consolidated["x1"]["flagged"] is True
+    assert consolidated["x1"]["flagged_pairs"] == 2
+    assert consolidated["x1"]["max_effect_measure"] == "abs_cliffs_delta"
+    assert consolidated["x1"]["max_effect"] > 0.5
+    assert consolidated["x1"]["max_effect_pair"] in (["b", "a"], ["b", "c"])
+    assert consolidated["x1"]["omnibus_significant"] is True
+    assert consolidated["cat"]["flagged"] is True
+    assert consolidated["cat"]["flagged_pairs"] == 2
+    assert consolidated["cat"]["max_effect_measure"] in {"total_variation", "cramers_v"}
+    assert consolidated["x2"]["flagged"] is False
+    assert consolidated["x2"]["omnibus_significant"] is False
+    assert len(payload["flags"]) == 4
+    for entry in payload["pairwise"]["pairs"]:
+        for row in entry["features"]:
+            if row["raw_p"] is not None:
+                assert row["q_value"] is not None
+                assert row["q_value"] >= row["raw_p"] - 1e-12
+
+
+def test_compare_many_k2_matches_direct_compare_marginal():
+    train = _base_frame()
+    test = _shifted_numeric(train, delta=2.0)
+
+    many = compare_many({"train": train, "test": test}, target="y", seed=0)
+    direct = compare_marginal(train, test, target="y", seed=0)
+    entry = many["pairwise"]["pairs"][0]
+    assert entry["reference"] == "train"
+    assert entry["current"] == "test"
+    assert many["family_size"] == direct["family_size"]
+    assert many["pairwise"]["family_size"] == direct["family_size"]
+    assert entry["features"] == direct["features"]
+
+    swapped = compare_many({"train": train, "test": test}, target="y", reference="test", seed=0)
+    swapped_entry = swapped["pairwise"]["pairs"][0]
+    assert (swapped_entry["reference"], swapped_entry["current"]) == ("test", "train")
+    direct_swapped = compare_marginal(test, train, target="y", seed=0)
+    assert swapped_entry["features"] == direct_swapped["features"]
+
+
+def test_compare_many_identical_datasets_yield_no_flags():
+    base = _base_frame()
+    frames = {"a": base.copy(), "b": base.copy(), "c": base.copy()}
+
+    payload = compare_many(frames, target="y", seed=0)
+    assert payload["family_size"] == 9
+    assert payload["flags"] == []
+    assert all(row["flagged"] is False for row in payload["features"])
+    assert all(row["significant"] is False for row in payload["omnibus"])
+    for entry in payload["pairwise"]["pairs"]:
+        assert all(row["flagged"] is False for row in entry["features"])
+        assert all(row["significant"] is False for row in entry["features"])
+    for row in payload["pairwise"]["matrix"]:
+        assert all(cell["flagged_features"] == 0 for cell in row["cells"])
+
+
+def test_compare_many_omnibus_monte_carlo_three_groups():
+    frames = {
+        "a": pd.DataFrame({"cat": ["x"] * 19 + ["y"]}),
+        "b": pd.DataFrame({"cat": ["x"] * 18 + ["y"] * 2}),
+        "c": pd.DataFrame({"cat": ["x"] * 20}),
+    }
+    payload = compare_many(frames, seed=0)
+    row = payload["omnibus"][0]
+    assert row["test"] == "chi_square"
+    assert row["p_method"] == "monte_carlo"
+    assert row["df"] == 2  # (3 datasets - 1) x (2 levels - 1)
+    assert 0.0 < row["raw_p"] <= 1.0
+    assert payload["provenance"]["sampled"] is False
+    assert json.dumps(payload, allow_nan=False)
+
+    again = compare_many(frames, seed=0)
+    assert again["omnibus"] == payload["omnibus"]
+    assert again["pairwise"]["pairs"] == payload["pairwise"]["pairs"]
+
+
+def test_compare_many_handles_partial_schema_and_rejects_bad_inputs():
+    base = _base_frame(n=80)
+    partial = base.drop(columns=["x2"]).copy()
+
+    payload = compare_many({"a": base, "b": partial, "c": base.copy()}, target="y", seed=0)
+    pairs = {
+        (entry["reference"], entry["current"]): entry
+        for entry in payload["pairwise"]["pairs"]
+    }
+    rows_bc = {row["column"]: row for row in pairs[("b", "c")]["features"]}
+    assert "x2" not in rows_bc
+    omnibus = {row["column"]: row for row in payload["omnibus"]}
+    assert omnibus["x2"]["n_datasets"] == 2
+    assert omnibus["x2"]["test"] == "kruskal_wallis"
+    consolidated = {row["column"]: row for row in payload["features"]}
+    assert consolidated["x2"]["pairwise_tested"] == 1  # only the (a, c) pair has it
+
+    with pytest.raises(ValueError):
+        compare_many({})
+    with pytest.raises(ValueError):
+        compare_many({"only": base})
+    with pytest.raises(ValueError):
+        compare_many({"a": base, "b": base.copy()}, reference="missing")
+    with pytest.raises(ValueError):
+        compare_many({"a": base, "b": base.copy()}, target="missing")
+    with pytest.raises(TypeError):
+        compare_many({"a": base, "b": [1, 2]})
+    with pytest.raises(ValueError):
+        compare_many({"a": base, "b": base.copy()}, correction="bogus")
