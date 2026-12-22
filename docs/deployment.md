@@ -29,40 +29,90 @@ misconfiguration, not a deployment.
 client                                    server
 ──────                                    ──────
 keygen()  ──► secret key (never leaves)
-          ──► evaluation keys ──────────► stateless; keys arrive with the request
+          ──► evaluation keys ──────────► either inline with the request,
+                                          or stored and named by key_uid
 transform(X) → quantise → encrypt
           ──► ciphertext payloads ─────► run(circuit, payloads)
           ◄── encrypted result ──────────
 decrypt → dequantise → label
 ```
 
-The split runtime is stateless by design: the evaluation keys travel with each request, so
-one server process can serve many clients without holding any of their secrets. The
-**hybrid** runtime (a model with server-side segments) is the exception — it owns a key
-directory and therefore a key lifecycle: per-instance directory, per-key and total size
-caps, a key count cap, and a TTL sweep on every request. Both rules come from the same
-place: the private key never leaves the client.
+Two key modes, and the difference matters operationally. **Inline** keys travel with each
+request and the server holds nothing, which is the stateless mode the split runtime was built
+for. **Stored** keys (`POST /api/keys/{task}/{ref}`) are the public half only, written to
+`keys/<user>/<task>/<version>/<uid>.ek` with a JSON binding of `(user, task, resolved version,
+arch, bytes, sha256, timestamps)`; a request then names one with `X-Key-UID`. The binding is
+enforced at inference, not merely recorded: a key from another version is a 409, another
+user's key a 403, and a `key_uid` supplied together with an inline key a 409. Caps exist
+because evaluation keys are large: `HESURROGATE_MAX_EVAL_KEY_MB` (512, enforced while
+streaming), `HESURROGATE_MAX_KEYS_PER_TASK` (8), `HESURROGATE_KEY_TTL_HOURS` (24, `0`
+disables).
+
+The **hybrid** runtime (a model with server-side segments) is the other exception — it owns a
+key directory and therefore a key lifecycle: per-instance directory, per-key and total size
+caps, a key count cap, and a TTL sweep on every request. The standalone `serve_fhe` app keeps
+its keys **in memory** (a restart drops them), which is honest for one bundle and a few
+clients and wrong for a fleet. All of these follow from one rule: the private key never leaves
+the client.
 
 ## Running the services
 
 ```bash
-# encrypted inference (stateless, one model per request path)
+# control plane + serving plane in one process (what this project ships)
+uvicorn api.main:create_app --factory --port 8000          # alias: create_control_plane
+# docker compose -f docker/docker-compose.yml up hesurrogate-api   (/data volume, 1 worker)
+
+# serving plane only, from a registry of bundles (stateless, multi-worker OK)
 HESURROGATE_REGISTRY_ROOT=/srv/hesurrogate/registry \
   uvicorn --factory hesurrogate.runtime.server.app:_default_app --workers 4
 
-# control plane: experiments, registry, verification, policy, dashboard
-uvicorn api.main:create_control_plane --factory
+# one bundle, no control plane at all
+HESURROGATE_BUNDLE=/srv/hesurrogate/registry/iris/2026-01-01.hebundle \
+  uvicorn --factory hesurrogate.serve_fhe:_default_app --port 8001
 ```
 
-| Route | Service | What it does |
+The control plane runs **one** uvicorn worker: the job manager, the log ring buffer and the
+runtime pool live in the process, so a second worker would own half the job records. Scale by
+replicas over a shared registry, not by threads.
+
+## Route inventory
+
+The canonical reference is the OpenAPI document the app serves itself —
+`/docs`, `/redoc`, `/openapi.json`. It cannot drift from the code, so it is the place to
+check a path or a field. This table is the map of the *planes*; regenerate the full list with:
+
+```bash
+env -u PYTHONPATH ./.venv/bin/python -c "
+from api.main import create_app
+schema = create_app(mount_runtime=False).openapi()
+for path, ops in sorted(schema['paths'].items()):
+    print(','.join(m.upper() for m in ops), path)"
+```
+
+| Route (grouped) | Plane | What it does |
 | :--- | :--- | :--- |
-| `GET /api/health` | runtime, control plane | liveness plus the loaded environment |
-| `GET /api/policy` | runtime, control plane | the excluded server workflows, as data |
-| `GET /api/models` | runtime | registered bundles this server can serve |
-| `GET /api/models/{task}/{version}/client-specs` | runtime | the **client-only** archive (`client.zip` + preprocessor + manifest; no `server.zip`, no weights) |
-| `POST /api/models/{task}/{version}/predict-fhe` | runtime | evaluation keys + ciphertext payloads in, ciphertexts out |
-| `GET/POST /api/experiments` | control plane | launch and inspect a search |
-| `GET /api/registry/{task}/{version}[/verify]` | control plane | registry records and a fresh checksum verification |
+| `GET /api/health`, `GET /api/ready` | both | liveness; versions, target, linker and storage |
+| `GET /api/policy` | both | the refused server-side workflows, as data |
+| `POST /api/datasets/{task}/partitions`, `…/{partition}/preprocessing`, `…/preflight`, `…/eda-report[/{fmt}]` | control | upload partitions, tiered EDA, advisory FHE pre-flight |
+| `POST /api/datasets/{task}/impute`, `…/clip-outliers`, `…/deduplicate` | control | materialised transforms with lineage |
+| `POST /api/design/{initial-plan,suggest}` | control | LHS + GP-LCB (`latin-hypercube`, `suggest-next` kept as aliases) |
+| `POST /api/experiments/{task}/run`, `GET …/{job_id}/leaderboard`, `POST …/baseline`, `POST …/resume` | control | FHE-aware search as a job |
+| `POST /api/bundles/{task}/{version}/compile`, `GET …/manifest`, `POST …/verify`, `GET …/download/{artifact}` | control | calibrate → compile → verify → package |
+| `POST /api/evaluation/{task}/{nested-cv,compare}`, `…/{version}/fidelity` | control | simulation-backed evaluation |
+| `POST /api/explain/{task}/{version}/{global,sensitivity}`, `POST /api/reports/{task}/explain` | control | explainability (client side, plaintext or simulated) |
+| `POST /api/gates/{task}/{version}/evaluate` | control | five named verdicts before promotion |
+| `GET/POST /api/registry…`, `POST …/promote`, `POST …/recompile` | control | architecture-gated lifecycle |
+| `GET/POST /api/projects…` | control | hypotheses and append-only evidence |
+| `GET /api/models`, `GET /api/models/{task}/{ref}/client-specs` | serving | what this server can serve; the **client-only** archive |
+| `POST /api/keys/{task}/{ref}`, `GET /api/keys`, `DELETE /api/keys/{uid}` | serving | public evaluation keys, bound and capped |
+| `POST /api/inference/{task}/{ref}/predict-fhe` | serving | ciphertexts + keys in, ciphertexts out |
+| `/api/hybrid/{model}/…` | serving | concrete's own hybrid protocol, mounted per bundle |
+| `GET /api/jobs…`, `PATCH`, `POST …/stop`, `WS …/stream` | control | job inspection and control |
+
+`GET/POST /api/experiments` and `GET /api/registry/{task}/{version}` are the **dashboard**
+surface kept by `api/routers/legacy.py` for the Phase-6 web UI; the domain routes are the ones
+above. `server.zip` is never served to a client: `client-specs` carries `client.zip`, the
+preprocessor and the manifest, and nothing else.
 
 The runtime is a FastAPI app built by `create_app(root, threads=..., device=..., verify=...)`.
 There is no implicit empty default root: a server that silently serves nothing is worse than

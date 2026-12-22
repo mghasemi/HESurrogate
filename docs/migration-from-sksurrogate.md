@@ -95,6 +95,25 @@ Four SKSurrogate workflows have no server-side counterpart, by design:
 `GET /api/policy` returns this list as data, so an operator can tell "not implemented" from
 "refused on purpose" without reading the source.
 
+## The endpoint map
+
+The API keeps SKSurrogate's *shape* — `/api/<domain>/<task>/…`, jobs as the unit of long
+work, one error envelope — but not its names, because the FHE boundary changes what a route
+can accept. The canonical list is the OpenAPI document the control plane serves
+(`/docs`, `/openapi.json`); this is the translation table for a port.
+
+| SKSurrogate | HESurrogate | Why it changed |
+| :--- | :--- | :--- |
+| `POST /api/predict/{task}` (features in) | `POST /api/inference/{task}/{ref}/predict-fhe` | **No plaintext predict exists.** The body is serialized ciphertexts plus a key; the ref may be a lifecycle alias. |
+| client downloads the model bundle | `GET /api/models/{task}/{ref}/client-specs` | The client gets `client.zip` + preprocessor + manifest, never `server.zip`. |
+| — | `POST /api/keys/{task}/{ref}`, `GET/DELETE /api/keys…` | New: public evaluation keys, bound to (user, task, version) and capped. |
+| `POST /api/training/{task}/start` | `POST /api/experiments/{task}/run` | The search is FHE-aware: `n_bits`, rounding bits, bit-width budget, compile-per-fold. |
+| — | `POST /api/bundles/{task}/{version}/compile` | New: calibration → compile → verify → package, as a job. |
+| `GET /api/registry/{task}/…`, `POST …/promote` | same paths, architecture-gated | Promotion **blocks** a cross-`os`/`arch`/`device` move instead of warning. |
+| monitoring / `quality_gates` on live traffic | `POST /api/gates/{task}/{version}/evaluate` | Gates run on a partition, before promotion; live monitoring is a client-side hook. |
+| `POST /api/explain/{task}` (fitted model) | `POST /api/explain/{task}/{version}/{global,sensitivity}` | Explanations evaluate the **simulated circuit**, against a named record. |
+| `GET /api/experiments` (dashboard) | kept by `api/routers/legacy.py` | The Phase-6 dashboard surface still answers; the domain route is `…/{task}/run`. |
+
 ## What the migration costs
 
 * **Bit width is now a search dimension, not a detail.** A model that scored best in

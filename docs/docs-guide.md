@@ -21,8 +21,20 @@ duplicate object description, or a docstring that stopped parsing fails the buil
 | :--- | :--- | :--- |
 | how the library is put together, and the rules every module obeys | `docs/architecture.md` (one page, keep it stable) | prose + tables |
 | what a phase decided and what it measured | `docs/phase<N>-design.md` | see below |
+| what the control-plane API decided, and what it measured | `docs/api-design.md` (the `api/` host app has no autosummary pages) | same skeleton |
 | a user-facing how-to (fit → compile → bundle) | `docs/guides/<topic>.md` | runnable code |
 | reference | the docstring itself — `docs/api/index.md` picks it up | Google style |
+
+`api/` is a host application, not a package: it has **no** autosummary page. Its contract is
+the OpenAPI document it serves (`/docs`, `/openapi.json`) and its decisions are
+`docs/api-design.md`. Two rules keep those honest:
+
+* adding or renaming a router means updating the grouped route table in `docs/deployment.md`
+  (the grouped table, not a copy of the 81 paths) and the endpoint map in
+  `docs/migration-from-sksurrogate.md` when the route has a SKSurrogate counterpart;
+* a new mechanism (a job kind, a gate, a key rule, a refusal) needs a paragraph in
+  `api-design.md` under *Decisions* plus, if it is measurable, a row in its measured table —
+  never a claim without the number.
 
 Design-note skeleton, in this order (every landed phase has one):
 

@@ -80,10 +80,21 @@ takes more than a few seconds carries `fhe_compile`; anything calling `keygen()`
 | package | contents |
 | :--- | :--- |
 | `hesurrogate.core` | search space, simulation-scored CV, circuit profile + objective, `SurrogateRandomCV` extension, `SplitFHEPipeline` |
-| `hesurrogate.adapters` | the `concrete.ml.sklearn` catalogue and the torch/Brevitas/ONNX adapters |
-| `hesurrogate.compiler` | calibration, compilation and the post-compilation verification gate |
-| `hesurrogate.bundle` | `.hebundle` packaging, schema-v2 manifest provenance, architecture-gated registry |
-| `hesurrogate.explain`, `hesurrogate.runtime` | reserved for Phases 5 and 6 |
+| `hesurrogate.adapters` | the `concrete.ml.sklearn` catalogue, the torch/Brevitas/ONNX adapters, the hybrid model, the TFHE-rs radix gate |
+| `hesurrogate.compiler` | calibration, compilation, the split and hybrid verification gates |
+| `hesurrogate.bundle` | `.hebundle` / `.hybridbundle` packaging, schema-v2 manifest provenance, architecture-gated registry, Rust-crate export |
+| `hesurrogate.explain` | the single `fhe=` funnel, importance, ALE, Sobol/Morris sensitivity, conformal, nested CV, fidelity, reports |
+| `hesurrogate.runtime` | client crypto SDK, server FHE runtime, hybrid server and its key policy, the wire protocol |
+| `hesurrogate.serve_fhe` | the one-bundle standalone server (`serve_fhe`, `create_app`) — the FHE analogue of SKSurrogate's `serve` |
+| `hesurrogate.control` | the in-process experiment/evaluation runner and the subprocess hop used by anything that compiles |
+| `hesurrogate_mcp` | MCP tools: local artifacts, plus HTTP tools that drive a running control plane |
+
+Two things sit *outside* the importable package on purpose:
+
+| directory | why it is not a package |
+| :--- | :--- |
+| `api/` | the FastAPI **host application** (`pip install ".[api]"`, then `uvicorn api.main:create_app --factory`). It depends on `hesurrogate`, never the other way round, and it is documented on the [API design page](api-design.md) plus the OpenAPI document it serves. |
+| `webui/`, `benchmarks/`, `notebooks/` | static dashboard, measurement scripts and executed notebooks; none of them ships in the wheel |
 
 `import hesurrogate` imports neither `concrete` nor `torch`; CI fails the build if that
 changes, so manifest/registry tooling works on machines without a compiled-concrete wheel.

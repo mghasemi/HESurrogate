@@ -70,6 +70,70 @@ retraining, authenticated /predict over plaintext, heterogeneous stacking ensemb
 encrypted forecasting, and private-key custody. `/api/policy` publishes the list as data, so a
 client cannot invent a route and assume it exists.
 
+## How a client uses it
+
+The chain a real client follows, and the one the end-to-end test executes
+(`tests/api/test_e2e_workflow.py`). Server-side steps are HTTP; keygen and decryption happen on
+the client and are never sent.
+
+```python
+import io, zipfile, pathlib, requests
+import numpy as np
+from hesurrogate.runtime.client import HEModelClient
+
+API = "http://127.0.0.1:8000"
+TASK, VERSION = "credit-g", "production"
+
+# 1. client specs by lifecycle alias (never server.zip)
+specs = requests.get(f"{API}/api/models/{TASK}/{VERSION}/client-specs").content
+directory = pathlib.Path("/tmp/specs")
+zipfile.ZipFile(io.BytesIO(specs)).extractall(directory)
+
+# 2. keygen locally; upload only the public half
+client = HEModelClient(directory)
+client.generate_keys()
+key_uid = requests.post(
+    f"{API}/api/keys/{TASK}/{VERSION}",
+    data=client.evaluation_keys(),
+    headers={"Content-Type": "application/octet-stream"},
+).json()["key_uid"]
+
+# 3. a transport: ciphertexts out, ciphertexts back
+def send(request):
+    return requests.post(
+        f"{API}/api/inference/{TASK}/{VERSION}/predict-fhe",
+        files=[("payloads", (f"row-{i}.bin", payload, "application/octet-stream"))
+               for i, payload in enumerate(request.payloads)],
+        headers={"X-Key-UID": key_uid},
+    ).content
+
+# 4. labels for a classifier (values for a regressor)
+rows = np.array([[0.1, -1.2, 3.4, 0.0]])
+labels = client.predict(rows, send)
+
+# 4b. …or the raw circuit outputs, if you want the scores behind them
+request = client.prepare_request(rows)
+scores = client.decrypt(send(request), n_rows=request.n_rows)   # (n_rows, n_outputs)
+```
+
+`predict` is the labelling step (`argmax` over the class columns, with the bundle's class list);
+`decrypt` stops one level earlier and hands back the dequantised circuit outputs, which is what
+you want for calibration or drift tracking. Both run on the client — the server's response is
+ciphertext until it arrives.
+
+*This snippet is not illustrative*: it was executed verbatim against a live
+`uvicorn api.main:create_app --factory` on a compiled 4-bit logistic-regression bundle, and the
+fixture row came back as `labels = [0]` with `scores = [0.895, 0.105]`. The refusals it
+mentions were exercised in the same run (JSON body → 415, unregistered version → 404).
+
+`X-Model-Version` in the response says which version answered, and `X-FHE-Execution-Ms` how
+long the circuit took. Two refusals are deliberate and worth recognising: a JSON body returns
+415 ("encrypt with `prepare_request`"), and a key generated for another version returns 409.
+
+Development-time work uses the same host: `POST /api/experiments/{task}/run` → poll
+`/api/jobs/{id}` → `POST /api/bundles/{task}/{version}/compile` → `POST /api/gates/…/evaluate`
+→ `POST /api/registry/…/promote`. The interactive reference for all of it is `/docs`.
+
 ## Measured
 
 One run of [`benchmarks/api_flow.py`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/api_flow.py)
@@ -142,3 +206,9 @@ Test-verified facts that are not timings:
   build target that has not been added here).
 * **No WebSocket status push beyond job polling.** The stream route exists
   (`/api/jobs/{id}/stream`), but the dashboard still polls.
+* **`webui/index.html` predates this layer.** It talks to the `legacy` router
+  (`GET/POST /api/experiments`, `GET /api/registry/{task}/{version}`), which is why those
+  routes exist at all; the dashboard is not documented here and has no page of its own.
+* **The hybrid plane has no page.** `/api/hybrid/<model>/…` is concrete's own protocol
+  (documented on the Phase 6b page), mounted rather than re-described; only the mount point
+  and the key directory are ours.
