@@ -1,27 +1,40 @@
 # webui
 
-Single-file dashboard for the control plane (implementation plan §2 Phase 6.3). No node
-toolchain, no bundler: `index.html` is served by `api.main:create_control_plane` at `/`.
+React + TypeScript + Vite single-page control-plane frontend. It occupies the **Clients**
+layer: every call goes to the FastAPI control plane over REST/WebSocket (`/api`), never to
+model files, datasets or keys on disk.
 
-What it shows:
+## Layout
 
-- **experiment form** — `n_bits` range, max accumulator bit width, optional latency
-  budget and `p_error`, CV folds, search budget, and the simulation toggle. The demo
-  dataset is two 4-feature Gaussian blobs generated in the browser with a fixed seed.
-- **leaderboard** — one row per `POST /api/experiments`: simulated accuracy, float
-  accuracy, float-vs-simulated agreement, max integer bit width, PBS count, and the
-  **mode** every accuracy came from.
-- **registry** — task/version, estimator, target `os/arch` badge, circuit counters,
-  `client.zip` SHA-256 (truncated, full value in the manifest), and a link to the
-  client-specs archive served by the mounted FHE runtime at `/runtime`.
-- **refused by design** — the §6.4 exclusions and where they live instead.
+- `src/` — application code. `src/App.tsx` owns the router (route-level `React.lazy`
+  code splitting); pages live in `src/pages/`, the typed API/WebSocket client lands in
+  `src/api/`, and the auth gate + shell in `src/layout/` (plan P0.2/P0.3).
+- `legacy/index.html` — the Phase-6 single-file dashboard, kept only as a fallback served
+  by `api/webui.py` when no Vite build exists.
+- `dist/` — `npm run build` output (git-ignored). FastAPI serves it directly when present.
 
-Run it with:
+## Development
 
 ```bash
-HESURROGATE_REGISTRY_ROOT=build/registry \
-  uvicorn --factory api.main:create_control_plane --port 8000
+cd webui
+npm install
+npm run dev          # http://localhost:5174, proxies /api (HTTP + WS) to 127.0.0.1:8013
+npm run build        # tsc -b && vite build -> dist/
+npm run lint         # oxlint
 ```
 
-The UI performs no inference itself. Encrypted calls go to the runtime mount
-(`/runtime/api/models/.../predict-fhe`), which accepts ciphertexts only.
+Run the API on port 8013 so the proxy target matches:
+
+```bash
+cd ..
+env -u PYTHONPATH ./.venv/bin/python -m uvicorn api.main:create_app --factory --port 8013
+```
+
+Overrides: `VITE_API_PROXY_TARGET` changes the dev proxy target; `VITE_API_BASE_URL` sets
+an absolute API base for the client (see plan P0.2).
+
+## Precedence of the legacy dashboard
+
+`api/webui.py` resolves what to serve at `/` in this order: explicit `webui_dir` index file
+→ `webui/dist/index.html` (SPA with client-side route fallback) → `webui/legacy/index.html`.
+Unknown `/api` paths remain JSON 404s in the standard error envelope.

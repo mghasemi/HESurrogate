@@ -26,7 +26,7 @@ services:
 
   # Control plane + serving plane in one process (the single-process deployment this project
   # ships). State is a named volume so jobs, bundles, keys and the audit trail survive a
-  # recreate. Publishing 8000 is a deployment decision — the default binds it on the host so
+  # recreate. Publishing 8013 is a deployment decision — the default binds it on the host so
   # a local client can use it, and a public deployment puts TLS and auth in front.
   hesurrogate-api:
     build:
@@ -52,13 +52,13 @@ services:
     volumes:
       - hesurrogate-data:/data
     ports:
-      - "8000:8000"
+      - "8013:8013"
     healthcheck:
       # /api/ready reports versions, target hardware, linker and storage; /api/health is
       # deliberately cheap and would pass even with an unusable data directory.
       test:
         - "CMD-SHELL"
-        - "python -c \"import urllib.request,json,sys; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/ready')); sys.exit(0 if d['status']=='ready' else 1)\""
+        - "python -c \"import urllib.request,json,sys; d=json.load(urllib.request.urlopen('http://127.0.0.1:8013/api/ready')); sys.exit(0 if d['status']=='ready' else 1)\""
       interval: 30s
       timeout: 10s
       retries: 3
@@ -72,7 +72,7 @@ services:
       - "--host"
       - "0.0.0.0"
       - "--port"
-      - "8000"
+      - "8013"
       - "--workers"
       - "1"
       - "--timeout-keep-alive"

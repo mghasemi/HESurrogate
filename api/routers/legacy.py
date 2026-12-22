@@ -18,7 +18,6 @@ from typing import Any
 
 import numpy as np
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -132,10 +131,6 @@ def registry_verify(task_name: str, model_version: str, request: Request) -> dic
         raise HTTPException(status_code=404, detail=f"{type(error).__name__}: {error}") from error
 
 
-@router.get("/", include_in_schema=False)
-def dashboard(request: Request) -> FileResponse:
-    """The single-file dashboard."""
-    index_html = getattr(request.app.state, "webui_dir", None)
-    if index_html is None or not index_html.is_file():
-        raise HTTPException(status_code=404, detail=f"webui not found at {index_html}")
-    return FileResponse(index_html, media_type="text/html")
+# The ``/`` route moved to :mod:`api.webui` (SPA build, legacy dashboard, or explicit
+# ``webui_dir``): it must be registered after every ``/api`` route so the catch-all never
+# shadows an API path.

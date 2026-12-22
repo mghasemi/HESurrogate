@@ -26,6 +26,7 @@ phase5-design
 phase6-design
 phase6b-design
 phase7-design
+webui-design
 api/index
 vikunja-tracking
 docs-guide

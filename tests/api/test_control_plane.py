@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
 from api.main import create_control_plane
+
+LEGACY_DASHBOARD = Path(__file__).resolve().parents[2] / "webui" / "legacy" / "index.html"
 
 
 @pytest.fixture()
@@ -16,6 +19,9 @@ def control_plane(tmp_path, registry):
         state_dir=tmp_path / "state",
         registry_root=registry["root"],
         mount_runtime=True,
+        # Pin the legacy dashboard so the test does not depend on whether a Vite build
+        # (webui/dist, git-ignored) happens to exist in the working tree.
+        webui_dir=LEGACY_DASHBOARD,
     )
     return TestClient(app), tmp_path / "state"
 

@@ -131,7 +131,7 @@ env -u PYTHONPATH ./.venv/bin/jupyter lab        # Phase 8 notebooks
 
 ```bash
 uv pip install --python .venv/bin/python -r requirements-api.txt
-env -u PYTHONPATH ./.venv/bin/python -m uvicorn api.main:create_app --factory --port 8000
+env -u PYTHONPATH ./.venv/bin/python -m uvicorn api.main:create_app --factory --port 8013
 # or the whole stack, with a /data volume and readiness healthcheck:
 docker compose -f docker/docker-compose.yml up hesurrogate-api
 ```
@@ -189,7 +189,7 @@ hesurrogate/
 ├── explain/     simulation-backed explainability, ALE, SALib         (Phase 5)
 └── runtime/     client crypto SDK, server FHE runtime                (Phase 6)
 api/             control plane (FastAPI host app, not packaged)
-webui/           control-plane UI (Phase 6)
+webui/           React/Vite control-plane SPA (legacy Phase-6 dashboard in webui/legacy/)
 hesurrogate_mcp/ MCP server exposing search/diagnostics/compile status
 tests/           Tier-1 (simulate) + Tier-2 (encrypted execution) suites
 docker/          Dockerfile (runtime + dev targets), compose, architecture notes

@@ -115,7 +115,8 @@ a compiled-concrete wheel.
    hesurrogate.compiler.hybrid_stage
 ```
 
-`api/` (FastAPI control plane), `webui/index.html` (dashboard) and `hesurrogate_mcp/`
+`api/` (FastAPI control plane), `webui/` (React/Vite SPA; legacy single-file dashboard in
+`webui/legacy/index.html`) and `hesurrogate_mcp/`
 (MCP server) are **host applications**, not importable library modules: they need the
-`[api]` / `[mcp]` extras and are documented in `phase6-design.md` rather than generated
-from docstrings.
+`[api]` / `[mcp]` extras and are documented in `phase6-design.md` / `webui-design.md` rather
+than generated from docstrings.

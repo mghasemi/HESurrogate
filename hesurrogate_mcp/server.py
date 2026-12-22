@@ -195,7 +195,7 @@ def _api_request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
     base = (os.environ.get("HESURROGATE_API_URL") or "").rstrip("/")
     if not base:
         raise RuntimeError(
-            "set HESURROGATE_API_URL to the running control plane (e.g. http://127.0.0.1:8000)"
+            "set HESURROGATE_API_URL to the running control plane (e.g. http://127.0.0.1:8013)"
         )
     url = f"{base}{path}"
     body = None

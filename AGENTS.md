@@ -208,7 +208,7 @@ the Docs.
   `runtime/server/` (`HEModelServer`, `RuntimePool`, checksum + architecture gates,
   thread policy, FastAPI host with `client-specs` / `predict-fhe`), `runtime/server/policy.py`
   (§6.4 exclusions as data), `control/` (experiment runner, bundle-fidelity helper,
-  process hop), `api/` (control plane), `webui/index.html` (dashboard),
+  process hop), `api/` (control plane), `webui/legacy/index.html` (Phase-6 dashboard),
   `hesurrogate_mcp/` (MCP tools). Design + measured numbers: `docs/phase6-design.md`,
   snapshot `benchmarks/p6_serving.json`. Hybrid multi-segment models are **not** delivered:
   recorded as P6.2b with a dedicated-design entry condition.
@@ -312,6 +312,14 @@ the Docs.
     (categorical encoders are not wired into the search); every diagnostic pays a recompile
     (~2 s for a 4-bit logistic regression); `serve_fhe` keeps keys in memory; no LuaLaTeX in
     the default image; the dashboard still polls instead of using the WebSocket stream.
+- **Web UI plan — tracked in Vikunja project 44 (P0–P8).**
+  * **P0.1 — complete.** React 19 + TypeScript + Vite 8 workspace in `webui/` (Recharts for
+    charts, React Router with `React.lazy` route chunks), dev server on :5174 proxying
+    `/api` HTTP+WS to :8013 (`VITE_API_PROXY_TARGET` override); the control plane's
+    documented/Docker port moved 8000 → 8013 to match. `api/webui.py` serves the built
+    `webui/dist` SPA (index fallback, `/api` never shadowed) and falls back to the legacy
+    dashboard moved to `webui/legacy/index.html`. Design + measured build output:
+    `docs/webui-design.md`. Tests: `tests/api/test_webui_serving.py`.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

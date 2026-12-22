@@ -370,6 +370,7 @@ def create_app(
     runtime_root: str | Path | None = None,
     mount_runtime: bool = True,
     webui_dir: str | Path | None = None,
+    webui_dist: str | Path | None = None,
 ) -> FastAPI:
     """Build the control-plane app.
 
@@ -382,16 +383,15 @@ def create_app(
             why.
         runtime_root: Root for the mounted FHE runtime (defaults to ``registry_root``).
         mount_runtime: Mount ``/runtime`` when a registry root is available.
-        webui_dir: Directory containing ``index.html`` (defaults to the repo's ``webui/``).
-
-    Returns:
-        The configured :class:`fastapi.FastAPI` application.
+        webui_dir: Path to a single ``index.html`` file served at ``/`` (defaults to the
+            built SPA in ``webui/dist``, else the legacy dashboard in ``webui/legacy/``).
+        webui_dist: Directory holding the Vite production build (defaults to
+            ``webui/dist`` in the repository).
     """
     _check_auth_settings()
 
     state = Path(state_dir or os.environ.get("HESURROGATE_STATE_DIR") or settings.root)
     registry = registry_root or os.environ.get("HESURROGATE_REGISTRY_ROOT") or settings.registry_dir
-    index_html = Path(webui_dir or Path(__file__).resolve().parents[1] / "webui" / "index.html")
     runtime_mounted = bool(mount_runtime and registry and Path(registry).is_dir())
 
     app = FastAPI(
@@ -406,7 +406,6 @@ def create_app(
     app.state.store = ExperimentStore(Path(state) / "experiments.jsonl")
     app.state.state_dir = Path(state)
     app.state.registry_root = None if registry is None else str(registry)
-    app.state.webui_dir = index_html
     app.state.runtime_mounted = runtime_mounted
 
     @app.exception_handler(StarletteHTTPException)
@@ -502,6 +501,11 @@ def create_app(
                     bundle, key_root=settings.keys_dir / "hybrid" / name
                 ),
             )
+
+    # Registered last: the SPA catch-all (or legacy ``/``) must never shadow an /api route.
+    from .webui import register_webui
+
+    app.state.webui_mode = register_webui(app, webui_dir=webui_dir, webui_dist=webui_dist)
 
     return app
 

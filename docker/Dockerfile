@@ -112,7 +112,7 @@ ENV HESURROGATE_MAX_EVAL_KEY_MB=512 \
     HESURROGATE_KEY_TTL_HOURS=24
 
 VOLUME ["/data"]
-EXPOSE 8000
+EXPOSE 8013
 
 # Compilation is the smoke check that needs no data: it proves the MLIR
 # toolchain and the concrete-python wheel are intact inside the image.
