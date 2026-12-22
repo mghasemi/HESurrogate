@@ -164,3 +164,92 @@ def test_an_unknown_state_is_refused(bundle):
     response = client.post(f"/api/registry/{task}/v1/promote", json={"state": "blessed"})
     assert response.status_code == 422
     assert response.headers["X-Reason"] == "unknown-state"
+
+
+def test_promotion_records_unique_approvers_and_enforces_the_minimum(bundle):
+    client, task = bundle["client"], bundle["task"]
+    response = client.post(
+        f"/api/registry/{task}/v1/promote",
+        json={
+            "state": "staging",
+            "approvers": ["alice", "bob", "alice", "  "],
+            "required_approvals": 2,
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["approvers"] == ["alice", "bob"]
+    assert body["approvals_recorded"] == 2
+    assert body["state"] == "staging"
+
+    refused = client.post(
+        f"/api/registry/{task}/v1/promote",
+        json={"state": "validated", "approvers": ["alice"], "required_approvals": 2},
+    )
+    assert refused.status_code == 422
+    assert refused.headers["X-Reason"] == "insufficient-approvals"
+
+    registry = client.get(f"/api/registry/{task}").json()
+    assert registry["aliases"]["staging"] == "v1"
+    assert registry["versions"]["v1"]["state"] == "staging"
+    approvals = [
+        event
+        for event in registry["audit"]
+        if event.get("event_type") == "approval" and event.get("state") == "staging"
+    ]
+    assert {"alice", "bob"} <= {event.get("approver") for event in approvals}
+
+
+def test_rollback_and_named_alias_events_are_in_the_audit_history(bundle):
+    client, task = bundle["client"], bundle["task"]
+    created = client.post(
+        f"/api/registry/{task}/aliases",
+        json={"name": "baseline", "model_version": "v1"},
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["name"] == "baseline"
+    assert created.json()["model_version"] == "v1"
+
+    rolled = client.post(
+        f"/api/registry/{task}/rollback",
+        json={"state": "staging", "model_version": "v1"},
+    )
+    assert rolled.status_code == 200, rolled.text
+    body = rolled.json()
+    assert body["status"] == "rolled_back"
+    assert body["state"] == "staging"
+    assert body["model_version"] == "v1"
+
+    unknown = client.post(
+        f"/api/registry/{task}/rollback", json={"state": "blessed"}
+    )
+    assert unknown.status_code == 422
+    assert unknown.headers["X-Reason"] == "unknown-state"
+
+    deleted = client.delete(f"/api/registry/{task}/aliases/baseline")
+    assert deleted.status_code == 200, deleted.text
+
+    registry = client.get(f"/api/registry/{task}").json()
+    events = [event.get("event_type") for event in registry["audit"]]
+    assert "alias_set" in events
+    assert "rollback" in events
+    assert "alias_deleted" in events
+    assert "baseline" not in registry["named_aliases"]
+
+
+def test_recompile_registers_a_host_targeted_version(bundle):
+    """The arch-mismatch remedy must run in a picklable child process and register a version."""
+    client, task = bundle["client"], bundle["task"]
+    response = client.post(
+        f"/api/registry/{task}/v1/recompile",
+        json={"partition": "calibration", "new_version": "v1-recompiled"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["from_version"] == "v1"
+    assert body["version"] == "v1-recompiled"
+    registry = client.get(f"/api/registry/{task}").json()
+    assert body["target"]["arch"] == registry["host"]["arch"]
+    assert body["target"]["os"] == registry["host"]["os"]
+    assert "v1-recompiled" in registry["versions"]
+    assert registry["versions"]["v1-recompiled"]["state"] == "candidate"

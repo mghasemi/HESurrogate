@@ -3,14 +3,17 @@
  * with the architecture guard, and the recompile remedy for a mismatched circuit.
  */
 
-import { get, post } from "./client";
+import { del, get, post } from "./client";
 import type { RequestOptions } from "./client";
 import type {
+  NamedAliasRequest,
   PromoteRequest,
   PromoteResponse,
   RecompileRequest,
   RecompileResponse,
   RegistryTaskResponse,
+  RollbackRequest,
+  RollbackResponse,
 } from "./types";
 
 function seg(value: string): string {
@@ -51,3 +54,20 @@ export const namedAliases = (taskName: string) =>
     task_name: string;
     named_aliases: Record<string, { model_version: string; [key: string]: unknown }>;
   }>(`/api/registry/${seg(taskName)}/aliases`);
+
+/** Point a lifecycle alias back at a prior version (or the last version in that state). */
+export const rollbackVersion = (taskName: string, body: RollbackRequest) =>
+  post<RollbackResponse>(`/api/registry/${seg(taskName)}/rollback`, body);
+
+/** Set or replace a human-readable named alias. */
+export const setNamedAlias = (taskName: string, body: NamedAliasRequest) =>
+  post<{ task_name: string; name: string; model_version: string }>(
+    `/api/registry/${seg(taskName)}/aliases`,
+    body,
+  );
+
+/** Delete a named alias; the version it pointed at is untouched. */
+export const deleteNamedAlias = (taskName: string, name: string) =>
+  del<{ task_name: string; name: string; model_version?: string }>(
+    `/api/registry/${seg(taskName)}/aliases/${seg(name)}`,
+  );

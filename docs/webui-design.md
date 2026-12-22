@@ -550,3 +550,108 @@ compiled `concrete.fhe.Circuit` cannot be pickled across the subprocess hop.
 - The report preview shows the Markdown as plain monospace text, not rendered HTML.
 - PDF download depends on LuaLaTeX in the image; when absent the API returns 404 and the UI
   surfaces the download error rather than faking a file.
+
+## P5 — Release Stage: Quality Gates & Architecture-Aware Registry
+
+### Why
+
+A compiled FHE `server.zip` is machine code for one `os`/`arch`/`device` triple, and a
+simulated accuracy number is not a release claim by itself. P5 turns the release stage into
+named verdicts (standard ML gates plus mandatory FHE gates) and makes lifecycle promotion
+refuse a circuit that cannot execute on the serving host, offering the only honest remedy —
+recompilation on that host from the saved quantised model.
+
+### Decisions
+
+- **Quality Gates (`webui/src/pages/QualityGates.tsx`).**
+  - Bundle selector options are labelled `alias - version`, collecting lifecycle aliases
+    (production, staging, …) and named aliases; a version with no alias falls back to its
+    state so every option still names something.
+  - Policy form: partition, optional `min_accuracy` (blank = no minimum),
+    `max_accuracy_drop`, `min_label_agreement`, `max_bit_width`, opt-in
+    `require_encrypted_sanity` with `encrypted_rows` and `encrypted_tolerance`.
+  - Verdict card shows overall PASS/FAIL, mode (`simulate` vs `simulate+execute`), failed
+    gate names, passed/skipped counts and the response note. The gate table has one row per
+    gate with scope badge (FHE release / Standard ML), verdict badge (PASS / FAIL / SKIPPED),
+    observed/policy/required/digest, and detail. `encrypted_sanity` skipped is rendered as
+    SKIPPED, never PASS.
+  - The circuit-provenance JSON is collapsible below the table; failed gates are named as `failed: bit_width`.
+- **Registry & Deployment (`webui/src/pages/Registry.tsx`).**
+  - Working version card compares the bundle's recorded target (`os`/`arch`/`device`) with
+    the serving host; `MATCH`/`MISMATCH` with differing fields listed.
+  - Lifecycle visualizer shows the five stages as clickable cards (count, alias pointer,
+    which versions are in the stage) and a registered-versions table (state, aliases,
+    target, estimator, created). Clicking a stage preselects it in the promote form.
+  - Promote form records free-text approver names, enforces `required_approvals` unique
+    approvers, and disables promotion to `production` on an architecture mismatch (with an
+    explanation naming the Recompile remedy). `allow_cross_architecture` is an explicit
+    record-only checkbox, disabled for production on a mismatch.
+  - Architecture mismatch surfaces a **Recompile for Server Architecture** card:
+    partition and optional `new_version` are posted to
+    `POST /api/registry/{task}/{version}/recompile`; the result is a newly registered
+    candidate version compiled on this host.
+  - Named Aliases card: set/replace an alias and a table (alias, model version, state,
+    created at/by) with delete; Rollback card: lifecycle state, optional explicit target
+    (blank = previous promoted version) and current pointer; Audit History table (newest
+    first) with columns Timestamp, Event, Alias, Version, From, To, Approver, Actor, Details.
+- **Backend additions (`api/routers/registry.py`).**
+  - `GET /api/registry/{task}` now also returns `audit`.
+  - `PromoteRequest` accepts `approvers: list[str]` and `required_approvals: int = 0`;
+    unique names are recorded with `record_approval` after a successful promotion; fewer
+    than required refuses with 422 `reason="insufficient-approvals"`. Default 0 keeps the
+    existing single-operator promotion path used by the API tests.
+  - New endpoints: `POST /api/registry/{task}/rollback`, `POST /api/registry/{task}/aliases`,
+    `DELETE /api/registry/{task}/aliases/{name}`.
+  - Fixed `POST .../recompile`: the child-process body was a local function, which the spawn
+    start method could not pickle (`AttributeError: Can't pickle local object
+    'recompile.<locals>._job'`, HTTP 500). It is now top-level `_recompile_job`; also
+    `HEModelBundle.recompile()` returns a fresh bundle, so the requested `new_version` is
+    assigned to that result before `register()` (previously the source bundle's version was
+    set and ignored, producing a random UUID version).
+- **Types/client (`webui/src/api/types.ts`, `webui/src/api/registry.ts`).** Added
+  `GateVerdict`/extended `GateEvaluation`, `RollbackRequest/Response`,
+  `NamedAliasRequest`, `PromoteRequest.approvers/required_approvals`, `audit` on
+  `RegistryTaskResponse`, and `rollbackVersion`/`setNamedAlias`/`deleteNamedAlias` clients.
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| Python fast tier | **378 tests** pass (3 new: unique approvers + minimum refusal, rollback/alias audit events, recompile registers a host-targeted version) |
+| `ruff check .` | clean |
+| `npm run test` | 5 files, 48 tests pass |
+| `npm run build` | passes; `QualityGates` 9.52 kB (3.40 kB gzip), `Registry` 16.95 kB (5.17 kB gzip) |
+| `npm run lint` | exit 0 |
+| Live Quality Gates — default policy on `demo-p3` baseline, partition `train` | RELEASE **PASS**, mode `simulate`, **4 / 5** gates passed, 1 skipped; integrity digest `ee54ee57a83f4a51…`; bit-width observed 6 vs policy 32; label agreement 1 vs required 0.95; predictive drop 0.0000 vs allowed 0.0500; `encrypted_sanity` rendered **SKIPPED** with "skipped: encryption is a separate claim…" |
+| Live Quality Gates — opt-in encrypted sanity (`encrypted_rows=1`) | RELEASE **PASS**, mode **`simulate+execute`**, **5 / 5** gates passed, 0 skipped; returned within a few poll intervals |
+| Live Quality Gates — impossible policy (`max_bit_width=4`, `min_accuracy=0.999`) | RELEASE **FAIL**, `failed: bit_width`, gates passed 3 / 5, 1 skipped; two FAIL badges rendered (overall + named gate) |
+| Live Registry — initial `demo-p3` | host `os=linux · arch=x86_64 · device=cpu` == bundle target — **MATCH**; 2 versions (`candidate`), 2 register rows in audit; no error notes |
+| Live Registry — multi-approver promote | `alice, bob`, `required_approvals=2` → promoted v1 to `staging`, response `approvals recorded: 2 (alice, bob)`; `approval` audit events visible |
+| Live Registry — named alias + rollback | alias `baseline → v2-ui` created (created by `anonymous`), table row shown and deleted; rollback `staging → v2-ui` moved the alias pointer, audit gained `rollback` event; version's own state stayed `candidate` |
+| Live Registry — architecture guard | temporary target `arch=arm64` on `v2-ui`: UI showed **MISMATCH** (`differs on arch`), promote-to-production button disabled, Recompile card shown; after fixing `_recompile_job`, recompile produced `p5-recompiled` with target `arch=x86_64` and UI returned to **MATCH**; index target restored afterwards |
+| Live bug caught | Recompile first returned HTTP 500 (`Can't pickle local object 'recompile.<locals>._job'`) and later ignored `new_version`; both fixed and covered by `test_recompile_registers_a_host_targeted_version` |
+
+### Deliberate non-goals for P5
+
+- No encrypted gate by default: `require_encrypted_sanity` is opt-in, and a skipped gate is
+  displayed as SKIPPED, never as a passed gate.
+- No automatic recompile-on-promote: the API's `promote` path still supports
+  `allow_cross_architecture` as a record-only escape hatch, but the UI explicitly disables
+  direct production promotion on a mismatch and requires the separate Recompile action.
+- No deletion of registered versions or bundles from this page; alias deletion is offered
+  because it only removes a pointer.
+
+### Honest gaps
+
+- Approver names are free-text identities, not verified principals; once authentication is
+  enforced upstream they should be taken from the authenticated user rather than typed.
+  `required_approvals` defaults to 0 in the API for backward compatibility; the form defaults
+  to 1.
+- The architecture guard compares the target recorded in the registry index against this
+  host; if a bundle somehow lacks a target, the UI treats it as matching (`MATCH`) while the
+  sub-label says "no target recorded".
+- Rollback changes a lifecycle alias only; it does not rewrite the version's own `state`
+  field. The response note says so.
+- Recompile always needs a calibration partition present in the task's datasets and compiles
+  in a child process; the UI does not show the newly created version's full metrics beyond
+  simulated accuracy in the success line.

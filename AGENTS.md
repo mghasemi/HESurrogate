@@ -326,6 +326,25 @@ the Docs.
     base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
     `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
     tests pass; build/lint clean.
+  * **P5 — complete (P5.1–P5.2).** `webui/src/pages/QualityGates.tsx`: bundle selector
+    labelled `alias - version` (lifecycle/named aliases, state fallback), policy form
+    (partition, optional min_accuracy, max_accuracy_drop, min_label_agreement,
+    max_bit_width, opt-in encrypted sanity with rows/tolerance), overall PASS/FAIL + mode
+    (`simulate` vs `simulate+execute`) and gate table with scope, PASS/FAIL/SKIPPED badges,
+    observed/policy/digest and detail; skipped encrypted sanity shown as SKIPPED.
+    `webui/src/pages/Registry.tsx`: host-vs-bundle target comparison (MATCH/MISMATCH),
+    clickable five-stage lifecycle visualizer + versions table, multi-approver promote form
+    (approver names + required_approvals; production promotion disabled on mismatch),
+    Recompile-for-Server-Architecture card, Named Aliases set/delete table, Rollback form,
+    and Audit History table with Alias column. API additions: `audit` on
+    `GET /api/registry/{task}`, approvers/required_approvals on promote (`422
+    insufficient-approvals`), `POST .../rollback`, `POST/DELETE .../aliases`, and a fixed
+    `POST .../recompile` (top-level `_recompile_job` for pickling; requested `new_version`
+    assigned to the recompiled bundle). Measured: 378 fast-tier tests (3 new), 48 Vitest,
+    build/lint/ruff clean; live gates PASS 4/5 and encrypted 5/5 (`simulate+execute`), fail
+    path `failed: bit_width`, promote with 2 approvers, alias/rollback audit rows, and a
+    live arch-mismatch recompile to a host-targeted version. Design + numbers:
+    `docs/webui-design.md` P5.
   * **P4 — complete (P4.1–P4.2).** `webui/src/pages/Evaluation.tsx`: simulation banner;
     tabbed metric comparison across bundle versions from manifests (Recharts bar/table);
     Clear-vs-FHE Fidelity card (float reference vs `fhe="simulate"`, agreement, MAE/RMSE,

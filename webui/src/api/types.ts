@@ -560,6 +560,8 @@ export interface RegistryTaskResponse {
   aliases: Record<string, string>;
   named_aliases: Record<string, { model_version: string; state?: string; [key: string]: unknown }>;
   history: Array<Record<string, unknown>>;
+  /** Audit log: register / promote / approval / rollback / alias events. */
+  audit?: Array<Record<string, unknown>>;
 }
 
 export interface TasksResponse {
@@ -569,6 +571,8 @@ export interface TasksResponse {
 export interface PromoteRequest {
   state: string;
   allow_cross_architecture?: boolean;
+  approvers?: string[];
+  required_approvals?: number;
 }
 
 export interface PromoteResponse {
@@ -577,8 +581,31 @@ export interface PromoteResponse {
   state: string;
   host: Record<string, unknown>;
   target: Record<string, unknown> | null;
+  approvers?: string[];
+  required_approvals?: number;
+  approvals_recorded?: number;
   cross_architecture_record_only: boolean;
   note: string;
+}
+
+export interface RollbackRequest {
+  state: string;
+  model_version?: string | null;
+}
+
+export interface RollbackResponse {
+  status: string;
+  task_name: string;
+  state: string;
+  previous: string | null;
+  model_version: string | null;
+  aliases: Record<string, string>;
+  note: string;
+}
+
+export interface NamedAliasRequest {
+  name: string;
+  model_version: string;
 }
 
 export interface RecompileRequest {
@@ -687,9 +714,31 @@ export interface GateRequest {
   encrypted_rows?: number;
 }
 
-export interface GateEvaluation {
+export interface GateVerdict {
+  gate: string;
   passed: boolean;
-  gates: Array<Record<string, unknown>> | Record<string, unknown>;
+  detail: string;
+  skipped?: boolean;
+  observed?: unknown;
+  policy?: unknown;
+  required?: unknown;
+  manifest_digest?: string;
+  metrics?: Record<string, unknown>;
+  mode?: string;
+  [key: string]: unknown;
+}
+
+export interface GateEvaluation {
+  task_name?: string;
+  version?: string;
+  partition?: string;
+  dataset?: Record<string, unknown>;
+  passed: boolean;
+  failed_gates?: string[];
+  gates: GateVerdict[];
+  circuit_provenance?: Record<string, unknown>;
+  mode?: string;
+  note?: string;
   [key: string]: unknown;
 }
 
