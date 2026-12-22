@@ -105,3 +105,34 @@ jobs:
           name: docs-html
           path: docs/_build/html
           retention-days: 7
+
+  webui:
+    # P8.1 — the React component suite (Vitest + Testing Library) is part of the
+    # fast gate: no API, no FHE circuit, pure jsdom with mocked client calls.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: webui
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+
+      - name: Install the UI dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Component & unit tests
+        run: npm run test
+
+      - name: Production build (type-checked)
+        run: npm run build
+
+      - name: Lint
+        run: npm run lint
