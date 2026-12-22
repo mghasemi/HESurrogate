@@ -17,15 +17,18 @@ and promotion is gated on them (:mod:`hesurrogate.bundle.registry`).
 
 from __future__ import annotations
 
+import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends
 
 from ..config import settings
 from ..deps import not_found, require_user, task_access, unprocessable
-from ..fhe import CIPHERTEXT_FORMATS, FHEInputError, compile_bundle
+from ..fhe import CIPHERTEXT_FORMATS, FHEInputError, FHESpec, compile_bundle, load_task_data
 from ..jobs import job_manager
-from ..schemas.experiments import CompileRequest
+from ..safety import safe_segment
+from ..schemas.experiments import BaselineRequest, CompileRequest
 
 router = APIRouter(
     prefix="/api/bundles",
@@ -55,8 +58,6 @@ def compile_version(
             f"panics). Supported: {list(CIPHERTEXT_FORMATS)}.",
             reason="unsupported-ciphertext-format",
         )
-    from ..fhe import FHESpec
-
     payload = {
         "estimator": body.estimator,
         "fhe_search_space": body.fhe_search_space.model_dump(),
@@ -118,6 +119,105 @@ def compile_version(
         factory,
         metadata_factory=metadata,
         label=body.label or f"compile {version}",
+        isolation="process",
+        deadline_s=float(settings.job_timeout_seconds) or None,
+    )
+    return {"job_id": job_id, "status": "queued", "kind": "fhe_compile", "version": version}
+
+
+@router.post("/{task_name}/baseline", status_code=202)
+def train_baseline(
+    task_name: str,
+    body: BaselineRequest,
+    principal=Depends(require_user()),
+) -> dict[str, Any]:
+    """Fit one fixed pipeline (fixed n_bits, no search) and compile it as a bundle.
+
+    This is the quick baseline path: one ``SplitFHEPipeline``, one calibration →
+    compile → verify stage, one registered candidate bundle. It refuses an unusable
+    dataset or an already-taken version before the job exists.
+    """
+    payload = {
+        "estimator": body.estimator,
+        "strategy": "single",
+        "fhe_search_space": {
+            "n_bits_min": body.n_bits,
+            "n_bits_max": body.n_bits,
+            "error_mode": body.error_mode,
+            "p_error": body.p_error,
+            "global_p_error": body.global_p_error,
+            "rounding_threshold_bits": body.rounding_threshold_bits,
+        },
+        "model_params": body.model_params,
+        "client_steps": body.client_steps,
+        "evaluation_mode": "simulate",
+        "random_state": body.random_state,
+    }
+    try:
+        spec = FHESpec.from_payload(payload)
+    except FHEInputError as error:
+        raise unprocessable(str(error), reason="fhe-request-refused") from error
+    try:
+        load_task_data(task_name, body.partition)
+    except FHEInputError as error:
+        raise unprocessable(str(error), reason="dataset-unusable") from error
+
+    version = (
+        safe_segment(body.version, "version")
+        if body.version
+        else (
+            f"baseline-{body.estimator.lower()}-b{body.n_bits}-"
+            f"{datetime.now(timezone.utc):%Y%m%d%H%M%S}-"
+            f"{uuid.uuid4().hex[:4]}"
+        )
+    )
+    from hesurrogate.bundle.registry import HEModelRegistry
+
+    from ..fhe import settings_registry_root
+
+    registry = HEModelRegistry(settings_registry_root())
+    if registry.bundle_path(task_name, version).exists():
+        raise unprocessable(
+            f"bundle {version!r} already exists for task {task_name!r}; pick a new version",
+            reason="version-taken",
+        )
+
+    def factory(_job_id: str):
+        def run() -> dict[str, Any]:
+            return compile_bundle(
+                task_name,
+                version,
+                spec,
+                calibration_partition=body.calibration_partition,
+                target_partition=body.partition,
+                n_verify_samples=body.n_verify_samples,
+                ciphertext_format="concrete",
+                rust_export=body.rust_export,
+                verify_execute=body.verify_execute,
+                register=True,
+            )
+
+        return run
+
+    def metadata(_job_id: str) -> dict[str, Any]:
+        return {
+            "version": version,
+            "estimator": spec.estimator,
+            "spec": spec.to_dict(),
+            "requested_by": principal.username,
+            "baseline": True,
+            "ciphertext_format": "concrete",
+            "via_mlir": True,
+            "rust_export": bool(body.rust_export),
+            "verify_execute": bool(body.verify_execute),
+        }
+
+    job_id = job_manager.submit(
+        task_name,
+        "fhe_compile",
+        factory,
+        metadata_factory=metadata,
+        label=body.label or f"baseline {version}",
         isolation="process",
         deadline_s=float(settings.job_timeout_seconds) or None,
     )

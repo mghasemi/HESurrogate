@@ -88,23 +88,67 @@ def _manifest(task_name: str, version: str) -> tuple[Path, dict[str, Any]]:
 
 @router.get("/{task_name}")
 def list_bundles(task_name: str) -> dict[str, Any]:
-    """Every registered version with its state, target hardware and circuit counters."""
+    """Every registered version with its state, target hardware and circuit counters.
+
+    Rows carry the manifest's decision fields (state, target, estimator, metrics, FHE
+    provenance subset, artifact list) so the bundles table needs one request, plus the
+    registry's lifecycle aliases (``latest``/``production``/``named``) and the host
+    triple. A broken bundle is a row with an ``integrity_error``, not a 500.
+    """
     registry = _registry()
     try:
         versions = registry.versions(safe_segment(task_name, "task name"))
     except KeyError:
         versions = {}
+    try:
+        aliases = registry.summary(task_name)["aliases"]
+        named_aliases = registry.named_aliases(task_name)
+    except KeyError:
+        aliases = {}
+        named_aliases = {}
     rows = []
     for version, entry in sorted(versions.items()):
         row = {"version": version, **entry}
         path = registry.bundle_path(task_name, version)
         if path.is_dir():
+            manifest = manifest_path(path)
+            if manifest.is_file():
+                try:
+                    document = json.loads(manifest.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as error:
+                    row["integrity_error"] = f"manifest unreadable: {error}"
+                else:
+                    configuration = document.get("configuration") or {}
+                    fhe = configuration.get("fhe") or {}
+                    row["estimator"] = row.get("estimator") or configuration.get("estimator")
+                    row["created_at"] = document.get("created_at") or row.get("created_at")
+                    row["metrics"] = configuration.get("metrics")
+                    row["fhe"] = {
+                        key: fhe.get(key)
+                        for key in (
+                            "ciphertext_format",
+                            "n_bits",
+                            "max_integer_bit_width",
+                            "programmable_bootstrap_count",
+                            "compilation_seconds",
+                            "target",
+                            "stage_passed",
+                        )
+                    }
+                    row["known_gaps"] = document.get("known_gaps") or []
+                    row["artifacts"] = _artifacts(document)
             try:
                 row["manifest_digest_now"] = verify_he_bundle(path).get("manifest_digest")
             except Exception as error:  # noqa: BLE001 - a broken bundle is a row, not a 500
                 row["integrity_error"] = f"{type(error).__name__}: {error}"
         rows.append(row)
-    return {"task_name": task_name, "versions": rows, "host": registry.host_target}
+    return {
+        "task_name": task_name,
+        "versions": rows,
+        "host": registry.host_target,
+        "aliases": aliases,
+        "named_aliases": named_aliases,
+    }
 
 
 @router.get("/{task_name}/{version}/manifest")
@@ -249,7 +293,15 @@ def bundle_report(task_name: str, version: str) -> Response:
 def download(
     task_name: str,
     version: str,
-    artifact: Literal["client", "server", "preprocessor", "all"],
+    artifact: Literal[
+        "client",
+        "server",
+        "preprocessor",
+        "all",
+        "client.zip",
+        "server.zip",
+        "preprocessor.joblib",
+    ],
 ) -> Response:
     """Download a split artifact (or the client-only package, or the whole bundle)."""
     path = _bundle_dir(task_name, version)
@@ -272,11 +324,18 @@ def download(
                 archive.write(digest, digest.name)
         return _zipped(buffer.getvalue(), f"{task_name}-{version}-client.zip")
 
-    name = {"server": "server.zip", "preprocessor": "preprocessor.joblib"}[artifact]
+    if artifact in ("client.zip", "server.zip", "preprocessor.joblib"):
+        name = artifact
+    else:
+        name = {"server": "server.zip", "preprocessor": "preprocessor.joblib"}[artifact]
     candidate = contained_path(path, name, "", field="artifact")
     if not candidate.is_file():
         raise not_found(f"{name} is not part of bundle {task_name}/{version}")
-    media = "application/zip" if name.endswith(".zip") else "application/octet-stream"
+    media = (
+        "application/zip"
+        if name.endswith(".zip")
+        else "application/octet-stream"
+    )
     return Response(
         content=candidate.read_bytes(),
         media_type=media,

@@ -72,6 +72,29 @@ class ExperimentRequest(BaseModel):
     label: str | None = None
 
 
+class BaselineRequest(BaseModel):
+    """A quick single-pipeline baseline bundle (no search), compiled in one job."""
+
+    estimator: str = "LogisticRegression"
+    client_steps: list[str] = Field(default_factory=lambda: ["StandardScaler"])
+    model_params: dict[str, Any] = Field(default_factory=dict)
+    partition: str = "train"
+    calibration_partition: str = "calibration"
+    #: Fixed ``n_bits`` for the single candidate; both range bounds are set to it.
+    n_bits: int = Field(default=4, ge=2, le=8)
+    error_mode: str = "p_error"
+    p_error: float | None = None
+    global_p_error: float | None = None
+    rounding_threshold_bits: int | list[int] | None = None
+    random_state: int = 0
+    n_verify_samples: int = Field(default=3, ge=1, le=20)
+    rust_export: bool = False
+    verify_execute: bool = False
+    #: Optional explicit version; omitted means ``baseline-<estimator>-b<n_bits>-<stamp>``.
+    version: str | None = None
+    label: str | None = None
+
+
 class CompileRequest(BaseModel):
     """Everything the calibration → compile → verify stage needs."""
 

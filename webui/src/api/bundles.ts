@@ -26,7 +26,14 @@ export const bundleRunConfig = (taskName: string, version: string) =>
 export const bundleReportMarkdown = (taskName: string, version: string) =>
   requestText(`/api/bundles/${seg(taskName)}/${seg(version)}/report.md`);
 
-export type BundleArtifact = "client" | "server" | "preprocessor" | "all";
+export type BundleArtifact =
+  | "client"
+  | "server"
+  | "preprocessor"
+  | "all"
+  | "client.zip"
+  | "server.zip"
+  | "preprocessor.joblib";
 
 /** Download `client.zip` | `server.zip` | `preprocessor.joblib` | the whole bundle. */
 export const downloadBundleArtifact = (

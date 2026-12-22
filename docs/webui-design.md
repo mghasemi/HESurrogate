@@ -379,3 +379,89 @@ no encrypted execution is claimed.
   (trees, ensembles); other estimators ignore them.
 - `surrogate_itrs` and `search.max_iter` both exist; the UI sends the same value for both so
   they cannot disagree, but API callers can send both.
+
+## P3 — Model Bundles, Calibration & Compilation
+
+### Why
+
+An experiment candidate is not deployable until it is a split bundle: client preprocessor,
+compiled server circuit, schema-v2 manifest with per-artifact digests, and a bundle that can be
+inspected and verified. P3 makes that lifecycle visible: one table for registered bundles and
+in-flight/failed compile jobs, one drawer for the calibration → compile → verify stage, and one
+inspector that shows the split boundary, the artifacts and their checksums, and the lineage.
+
+### Decisions
+
+- **Bundles table is one request.** `GET /api/bundles/{task}` now enriches each row with the
+  manifest's decision fields (`metrics`, FHE subset, artifacts, known gaps, creator timestamp)
+  and returns the registry's `aliases` and `named_aliases`. A broken bundle is a row with
+  `integrity_error`, never a 500. Registered rows show alias badges (`latest`, lifecycle states,
+  named aliases), state, target architecture with a host-mismatch warning, max bit-width and the
+  simulated score with `metrics_mode`.
+- **Compile jobs fill the status column.** `fhe_compile` jobs from `GET /api/jobs` are merged
+  in by version when that version is not yet registered: `queued`/`running` → `compiling`,
+  other non-completed states or `passed: false` → `failed`; job rows link to the job tracker and
+  show the failure message. This is how `uncompiled | compiling | compiled | failed` is honestly
+  represented even though the registry only stores compiled bundles.
+- **Train Baseline is a real endpoint.** `POST /api/bundles/{task}/baseline` fits one fixed
+  `SplitFHEPipeline` (strategy `single`, fixed `n_bits`, no search), compiles it with the same
+  calibration → compile → verify stage and registers it as a candidate. Version defaults to
+  `baseline-<estimator>-b<n_bits>-<stamp>-<hex4>`, or an explicit version is accepted (409/422
+  refusals for taken version, invalid spec, unusable dataset happen before a job starts). The
+  drawer exposes estimator, client step, partitions, `n_bits`, error mode/rate,
+  `rounding_threshold_bits` (adapter only), `n_verify_samples`, `verify_execute`, optional version.
+- **Calibrate & Compile drawer prefills from the bundle manifest.** Opening it from a row reads
+  `GET .../manifest` and prefills estimator, client step, partitions, `n_bits` (max bound),
+  error mode/rate, rounding bits, `random_state` and `model_params`. Fields not in the plan stay
+  explicit: `ciphertext_format` offers `concrete` and `tfhe-rs` (with the measured note that
+  `tfhe-rs` is refused with `X-Reason: unsupported-ciphertext-format` before a job); `via_mlir`
+  is shown checked/disabled because concrete-ml already saves via MLIR and the API only records
+  it; `rust_export` and `verify_execute` are real toggles. A required new version name prevents
+  overwriting an existing bundle. The submission is tracked live via
+  `GET /api/bundles/{task}/compile/{job_id}` with background polling, and the job card reports
+  passed/failed, target, verified flag and simulated accuracy.
+- **Inspector is evidence-first.** It shows the two-box split diagram (`Client Side (Plaintext)`
+  steps → `Encrypt ▸` → `Server Side (FHE Circuit): Quantized <estimator>` with `n_bits`; note
+  that features and the private key stay on the client), a per-artifact table with role, size,
+  full SHA-256 and a download button for the three direct files (`client.zip`,
+  `preprocessor.joblib`, `server.zip`; other records are downloadable through the full bundle),
+  a fail-closed **Verify Integrity** button (`POST .../verify`), lineage from `run-config` and
+  downloadable `run-config.json` / `report.md` plus an inline report preview. The client-package
+  download still deliberately excludes `server.zip`.
+- **Direct artifact downloads added.** `GET .../download/{artifact}` now also accepts the exact
+  names `client.zip`, `preprocessor.joblib`, `server.zip` (in addition to `client`/`server`/
+  `preprocessor`/`all`) so each manifest row's checksum can be checked against the exact file it
+  names. A test pins the hash equality.
+- **Encrypted claims stay out of P3.** The table and inspector show simulated scores and the
+  manifest's `metrics_mode`; `verify_execute` is opt-in per compilation and its encrypted result
+  is reported by the job/report, not silently turned into a headline score.
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| Python fast tier | **375 tests** pass (+3: bundle list decision fields, baseline compile + refusals, direct artifact digest) |
+| `ruff check .` | clean |
+| `npm run test` | 5 files, 48 tests pass |
+| `npm run build` | passes; `Bundles` chunk 33.62 kB (9.22 kB gzip); shared JS 323.47 kB |
+| `npm run lint` | exit 0 |
+| Live baseline (task `demo-p3`, DecisionTreeClassifier, b=4, auto version) | job `040dfff9…` completed in **2.5 s**; bundle `baseline-decisiontreeclassifier-b4-20261222170302-bd50`; `passed: true`, `verified: true`, simulated accuracy 1, max bit-width 6; table row shows `candidate`, `latest`, `compiled`, `linux/x86_64 · cpu` |
+| Live inspector | split diagram renders (2 boxes), artifact table shows 4 records (`preprocessor.joblib` 946 B, `quantized_model.joblib` 11.0 kB, `client.zip` 4.8 kB, `server.zip` 3.3 kB), Verify Integrity returned a manifest digest; `report.md` preview rendered; 0 error notes |
+| Live Calibrate & Compile | prefill from manifest was exact (estimator, partitions, bits 4, calibration); `tfhe-rs` was refused inline with the API's 422 message before any job; compiling `v2-ui` completed in **2.5 s** with `verified: true` and the table gained the second row with the `latest` alias moving to it |
+| Display trap caught live | the manifest's `fhe.n_bits` is a dict (`{op_inputs: 4, op_leaves: 4}`), not a number; the diagram now formats it as `op_inputs=4, op_leaves=4` instead of `[object Object]` |
+
+### Deliberate non-goals for P3
+
+- No promotion, rollback, lifecycle visualizer or architecture-blocked promotion (P5; the
+  table only warns about a host mismatch).
+- No evaluation scores beyond the manifest's simulated metric and no explainability (P4).
+- No hybrid-bundle UI: this page is the single-terminal `.hebundle` registry view.
+
+### Honest gaps
+
+- A failed compile job appears as a row only while its version is unregistered; there is no
+  persisted failed-bundle record (a failed compile writes no bundle directory).
+- `via_mlir` is recorded, not toggled: concrete-ml 1.9 already saves via MLIR.
+- The inspector's `report.md` preview is a plain monospace block, not a rendered Markdown view.
+- Download buttons use the browser's download mechanism; the live check verified the endpoint
+  digests in tests and the UI rendered without error, not a saved file dialog.

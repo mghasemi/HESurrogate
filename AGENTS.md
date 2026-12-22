@@ -326,6 +326,19 @@ the Docs.
     base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
     `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
     tests pass; build/lint clean.
+  * **P3 — complete (P3.1–P3.3).** Model Bundles page (`webui/src/pages/Bundles.tsx`):
+    registered-bundle + compile-job table (alias/state tags, target-architecture badge with
+    host mismatch, max bit-width, simulated score, merged `compiling`/`failed` job rows);
+    **Train Baseline** drawer via new `POST /api/bundles/{task}/baseline` (single fixed
+    pipeline, auto/explicit version); **Calibrate & Compile** drawer prefilled from the bundle
+    manifest (calibration partition, ciphertext_format, via_mlir recorded / rust_export,
+    n_verify_samples, verify_execute) with live compile-status polling; bundle inspector with
+    split-pipeline diagram, artifact manifest (SHA-256, bytes, direct `client.zip`/
+    `preprocessor.joblib`/`server.zip` downloads), fail-closed **Verify Integrity**, lineage
+    (`run-config.json`) and `report.md` preview/download. Backend: `GET /api/bundles/{task}`
+    now returns manifest decision fields + aliases; direct artifact download names. Measured:
+    375 fast-tier tests (+3), live DecisionTree baseline and v2 compile both 2.5 s,
+    build/test/lint/ruff clean. Design + numbers: `docs/webui-design.md` P3.
   * **P2 — complete (P2.1–P2.3).** Experiments page: non-blocking FHE pre-flight advisory
     banner; estimator catalogue + strategy toggle (`surrogate` / `eoa` / `single`) with
     `surrogate_itrs` / `max_generations`; FHE parameter card (`n_bits`, `p_error` /

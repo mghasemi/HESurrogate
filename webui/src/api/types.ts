@@ -461,8 +461,39 @@ export interface CompileStatus {
 /* Bundles & registry                                                  */
 /* ------------------------------------------------------------------ */
 
+export interface BundleArtifactRecord {
+  path: string;
+  role?: string;
+  sha256?: string;
+  bytes?: number;
+  [key: string]: unknown;
+}
+
+export interface BundleFheSummary {
+  ciphertext_format?: string | null;
+  n_bits?: number | null;
+  max_integer_bit_width?: number | null;
+  programmable_bootstrap_count?: number | null;
+  compilation_seconds?: number | null;
+  target?: Record<string, unknown> | null;
+  stage_passed?: boolean | null;
+  [key: string]: unknown;
+}
+
 export interface BundleVersionEntry {
   version: string;
+  path?: string;
+  state?: string;
+  created_at?: string;
+  target?: Record<string, unknown> | null;
+  estimator?: string;
+  manifest_digest?: string | null;
+  manifest_digest_now?: string | null;
+  integrity_error?: string;
+  metrics?: Record<string, unknown> | null;
+  fhe?: BundleFheSummary;
+  artifacts?: BundleArtifactRecord[];
+  known_gaps?: string[];
   [key: string]: unknown;
 }
 
@@ -470,6 +501,27 @@ export interface BundleListResponse {
   task_name: string;
   versions: BundleVersionEntry[];
   host: Record<string, unknown>;
+  aliases?: Record<string, string>;
+  named_aliases?: Record<string, { model_version: string; state?: string }>;
+}
+
+export interface BaselineRequest {
+  estimator?: string;
+  client_steps?: string[];
+  model_params?: Record<string, unknown>;
+  partition?: string;
+  calibration_partition?: string;
+  n_bits?: number;
+  error_mode?: string;
+  p_error?: number | null;
+  global_p_error?: number | null;
+  rounding_threshold_bits?: number | number[] | null;
+  random_state?: number;
+  n_verify_samples?: number;
+  rust_export?: boolean;
+  verify_execute?: boolean;
+  version?: string | null;
+  label?: string | null;
 }
 
 export interface BundleVerifyResult {

@@ -185,3 +185,71 @@ def test_the_tfhe_rs_format_is_refused_before_the_job(client):
     assert response.status_code == 422
     assert response.headers["X-Reason"] == "unsupported-ciphertext-format"
     assert "TFHE-rs" in json.dumps(response.json())
+
+
+def test_a_bundle_list_row_carries_manifest_decision_fields(compiled):
+    client, task, version = compiled["client"], compiled["task"], compiled["version"]
+    body = client.get(f"/api/bundles/{task}").json()
+    row = next(item for item in body["versions"] if item["version"] == version)
+    assert row["metrics"]["metrics_mode"] == "simulate"
+    assert 0.0 <= row["metrics"]["accuracy_simulated"] <= 1.0
+    assert row["fhe"]["n_bits"] == 4
+    assert row["fhe"]["max_integer_bit_width"] >= 1
+    assert any(record["path"] == "server.zip" for record in row["artifacts"])
+    assert body["aliases"]["latest"] == version
+    assert "named_aliases" in body
+
+
+def test_baseline_endpoint_compiles_one_single_pipeline_bundle(compiled):
+    client, task = compiled["client"], compiled["task"]
+    response = client.post(
+        f"/api/bundles/{task}/baseline",
+        json={"estimator": "LogisticRegression", "n_bits": 4, "label": "smoke baseline"},
+    )
+    assert response.status_code == 202, response.text
+    version = response.json()["version"]
+    assert version.startswith("baseline-logisticregression-b4-")
+    record = _wait(client, response.json()["job_id"])
+    assert record["status"] == "completed", record.get("error")
+    result = record["result"]
+    assert result["passed"] is True
+    assert result["verified"] is True
+    assert result["version"] == version
+    # It is one fixed pipeline: the recorded spec says strategy=single, n_bits both 4.
+    manifest = client.get(f"/api/bundles/{task}/{version}/manifest").json()
+    spec = manifest["api"]["spec"]
+    assert spec["strategy"] == "single"
+    assert spec["n_bits"] == [4, 4]
+    listing = client.get(f"/api/bundles/{task}").json()
+    assert listing["aliases"]["latest"] == version
+    row = next(item for item in listing["versions"] if item["version"] == version)
+    assert row["metrics"]["metrics_mode"] == "simulate"
+
+    # Re-using the version is refused before the job; an invalid spec is refused too.
+    duplicate = client.post(
+        f"/api/bundles/{task}/baseline", json={"version": version, "n_bits": 4}
+    )
+    assert duplicate.status_code == 422
+    assert duplicate.headers["X-Reason"] == "version-taken"
+    both_errors = client.post(
+        f"/api/bundles/{task}/baseline", json={"p_error": 0.001, "global_p_error": 0.01}
+    )
+    assert both_errors.status_code == 422
+    assert both_errors.headers["X-Reason"] == "fhe-request-refused"
+    unknown = client.post(f"/api/bundles/{task}/baseline", json={"estimator": "Nope"})
+    assert unknown.status_code == 422
+    assert unknown.headers["X-Reason"] == "fhe-request-refused"
+
+
+def test_a_direct_artifact_download_matches_the_manifest_digest(compiled):
+    import hashlib
+
+    client, task, version = compiled["client"], compiled["task"], compiled["version"]
+    manifest = client.get(f"/api/bundles/{task}/{version}/manifest").json()
+    for name in ("client.zip", "preprocessor.joblib", "server.zip"):
+        expected = next(
+            record["sha256"] for record in manifest["artifacts"] if record["path"] == name
+        )
+        response = client.get(f"/api/bundles/{task}/{version}/download/{name}")
+        assert response.status_code == 200
+        assert hashlib.sha256(response.content).hexdigest() == expected
