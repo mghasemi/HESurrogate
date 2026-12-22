@@ -54,6 +54,8 @@ class KeyRecord:
     sha256: str
     created_at: str
     expires_at: str | None
+    #: Circuit ciphertext format the key is bound to (``concrete``/``tfhe-rs``), when known.
+    ciphertext_format: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -66,6 +68,7 @@ class KeyRecord:
             "sha256": self.sha256,
             "created_at": self.created_at,
             "expires_at": self.expires_at,
+            "ciphertext_format": self.ciphertext_format,
         }
 
 
@@ -141,6 +144,7 @@ class EvaluationKeyStore:
         payload: bytes,
         *,
         arch: str | None = None,
+        ciphertext_format: str | None = None,
     ) -> KeyRecord:
         """Store one public evaluation key and return its binding record.
 
@@ -190,6 +194,7 @@ class EvaluationKeyStore:
             sha256=hashlib.sha256(payload).hexdigest(),
             created_at=_now(),
             expires_at=expires_at,
+            ciphertext_format=ciphertext_format,
         )
         key_path = directory / f"{key_uid}.ek"
         temporary = key_path.with_suffix(".ek.tmp")

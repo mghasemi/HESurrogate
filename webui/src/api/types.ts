@@ -756,12 +756,14 @@ export interface KeyRecord {
   sha256: string;
   created_at: string;
   expires_at: string | null;
+  ciphertext_format?: string | null;
 }
 
 export interface KeyUploadResponse {
   key_uid: string;
   model_version: string;
   arch: string | null;
+  ciphertext_format?: string | null;
   bytes: number;
   sha256: string;
   created_at: string;

@@ -655,3 +655,101 @@ recompilation on that host from the saved quantised model.
 - Recompile always needs a calibration partition present in the task's datasets and compiles
   in a child process; the UI does not show the newly created version's full metrics beyond
   simulated accuracy in the success line.
+
+## P6 — Operate Stage: Evaluation Keys & Encrypted Inference
+
+### Why
+
+The serving plane is zero-trust: the client holds the private key and the plaintext, the
+server receives only public evaluation keys and serialized ciphertexts, evaluates the circuit
+and returns serialized ciphertext outputs. P6 makes that split operable from the UI — manage
+public evaluation key bindings, declare the served model, obtain the client-only specs and a
+runnable quickstart, and exercise `/predict-fhe` with real ciphertexts while surfacing the
+execution headers and the limits of what the server can see.
+
+### Decisions
+
+- **Evaluation Keys (`webui/src/pages/EvaluationKeys.tsx`).**
+  - Exact security notice: *"Private FHE keys are generated locally on your device and must
+    never be uploaded. Only public Evaluation Keys are managed here."*
+  - Upload card: selects the current task's model reference (lifecycle aliases such as
+    `production`/`staging`/`latest`, named aliases, or an exact version), accepts a `.ek` /
+    serialized key file, posts multipart via `uploadEvaluationKey`, and shows the returned
+    `key_uid`, resolved `model_version`, architecture, format, size and timestamp.
+  - Active keys table: `key_uid` (short id + copy), task, model version + alias resolution,
+    format (`ciphertext_format` recorded at upload), size, created/expires timestamps, and a
+    **Revoke / Delete** action with an empty-state after removal. Counts, bound-to-this-task
+    count, formats and total bytes are summarised above the table.
+- **Encrypted Inference (`webui/src/pages/Inference.tsx`).**
+  - **Serving Pin & reference**: a page-level reference selector (`production` alias or exact
+    `model_version`, plus named aliases) feeds every card. Selecting an exact version enables
+    **Pin `<version>` → production**, which writes through the registry
+    (`POST /api/registry/{task}/{version}/promote {state: production}`) and invalidates both
+    the registry query and the top-bar `Serving` pill query (`registry-task`). The card shows
+    the production pin, resolved version, top-bar pill preview and a **pin history** table
+    filtered from the registry audit to events touching the production alias.
+  - **Client Specs & SDK Quickstart**: one-click `GET /api/models/{task}/{ref}/client-specs`
+    archive download (plus direct `client.zip` / `preprocessor.joblib` buttons), and a copyable
+    Python snippet built from the live API base, task and ref. The snippet uses the real SDK
+    class `HEModelClient`: specs download → `generate_keys()` → upload public
+    `evaluation_keys()` → row-by-row `client.predict(rows, send)` → optional
+    `prepare_request`/`decrypt` for raw scores.
+  - **Ciphertext Test Console**: multi-file `.bin` payload picker (one ciphertext per row), a
+    registered `key_uid` selector with a binding/mismatch badge against the resolved version,
+    and `POST /api/inference/{task}/{ref}/predict-fhe`. On success shows
+    `X-FHE-Execution-Ms`, `X-Request-ID`, `X-Model-Version`, `X-HESurrogate-Rows`, encrypted
+    result size, response headers, and a **Download encrypted result (.bin)** button; the UI
+    states that it cannot decrypt and points to `HEModelClient.decrypt`.
+  - **Client-side monitoring note**: explains why server-side live drift monitoring and
+    automated encrypted retraining are omitted under FHE (`runtime/server/policy`) and shows
+    the local `on_request` / `on_response` SDK hooks, including `hook_failures`.
+- **Backend changes.**
+  - `api/routers/keys.py::resolve_version` now resolves **lifecycle aliases** (`production`,
+    `staging`, `latest`, …) after exact ids and named aliases. Previously `resolve_version`
+    was the registry's exact/named-alias resolver only, so `GET /api/models/{task}/production/client-specs`
+    returned 404 even after promoting to production (measured live). Exact ids still win.
+  - `api/keystore.py::KeyRecord` gained an optional `ciphertext_format` field (default `None`
+    for pre-existing metadata), populated at upload from the bundle manifest's
+    `configuration.fhe.ciphertext_format`; upload and listing responses include it.
+  - `webui/src/pages/Registry.tsx` now also invalidates `registry-task` after promotion so
+    lifecycle changes update the top-bar pill without waiting for the 15 s poll.
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| Python fast tier | **380 tests** pass (2 new: key upload records `ciphertext_format="concrete"`; lifecycle alias `production` resolves for client-specs + key upload) |
+| `ruff check .` | clean |
+| `npm run test` | 5 files, 48 tests pass |
+| `npm run build` | passes; `EvaluationKeys` 7.90 kB (3.04 kB gzip), `Inference` 16.73 kB (5.91 kB gzip) |
+| `npm run lint` | exit 0 |
+| Client preparation (real SDK, local) | `HEModelClient` keygen on 4-bit DecisionTree bundle: **1.57 s**, public evaluation key **50,385,816 bytes (48.05 MiB)**, one `prepare_request` payload **360 B** for a 4-feature row, client-specs archive **5.6 KiB** |
+| Live Evaluation Keys | notice rendered; ref options included `staging → v2-ui`, `latest → p5-recompiled` and exact versions; upload of the generated `.ek` returned `key_uid 3d1c1e7148084c7ab18f999ed853c184` bound to `v2-ui`, format **concrete**, arch `x86_64`, 48.05 MiB; Active Keys table showed 1 row and totals; **Revoke / Delete** removed it and the empty state appeared; 0 error notes |
+| Live Serving Pin | before pin: production unset, top-bar pill hidden; pinning `v2-ui` succeeded (`the recorded circuit matches this host's os/arch/device`), pin history showed 1 `promote` row `candidate → production`, and the top-bar pill read **`Serving v2-ui · demo-p3`**; 0 error notes |
+| Live Client Specs | first click after pin hit the lifecycle-alias bug (404 for `production`); after fixing `resolve_version` the second click downloaded **`demo-p3-v2-ui-client-specs.zip` (5.6 KiB)**; snippet contained `HEModelClient`; 0 error notes |
+| Live Ciphertext Console | selected real 360 B ciphertext and key bound to `demo-p3/v2-ui` (UI badge `matches reference`); `POST /api/inference/demo-p3/production/predict-fhe` returned **200**: `X-FHE-Execution-Ms = 2895.413 ms`, `X-Request-ID = 9dc4278a69e24514ada531459045bc2d`, `X-Model-Version = v2-ui`, `X-HESurrogate-Rows = 1`, encrypted result **32.3 KiB**; download button rendered; 0 error notes |
+
+### Deliberate non-goals for P6
+
+- The browser console never decrypts: decryption requires the private key and belongs to the
+  client SDK. It uploads ciphertexts only and downloads ciphertexts only.
+- No inline public-key upload in the console: the console selects a stored `key_uid`; the
+  multipart `evaluation_keys` alternative remains available to API/SDK clients.
+- No server-side live drift monitoring or automated encrypted retraining; the page explains
+  the exclusion and points to local client hooks.
+
+### Honest gaps
+
+- Implementing P6 exposed a real gap: lifecycle aliases were not resolvable as serving refs.
+  The API fix resolves them on every request; keys uploaded via an alias are still bound to
+  the resolved version id, so repinning the alias does not silently rebind an existing key
+  (the API returns 409 when the key's version differs from the resolved ref).
+- The quickstart snippet is derived from the executed `docs/api-design.md` flow and updated
+  with the live task/ref/API base, but it is not executed by the UI; the snippet uses
+  `HEModelClient` (the actual SDK class name) rather than a nonexistent `HESurrogateClient`.
+- Live encryption was exercised through the UI with a real key/payload (2.9 s circuit); the
+  decrypted label was not checked in the browser console — that round-trip belongs to the
+  `fhe_execute` tier-test (`test_round_trip_is_bit_exact_for_this_circuit`) and the client SDK.
+- Serving pin writes the registry's `production` lifecycle alias (and the version's state)
+  rather than a separate pin record; pin history is the filtered registry audit, so it shows
+  promotions/approvals/rollbacks rather than a dedicated immutable pin log.

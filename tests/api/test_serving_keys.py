@@ -212,3 +212,41 @@ def test_round_trip_is_bit_exact_for_this_circuit(compiled):
     bundle.recompile(X)  # attach a circuit for the simulated reference
     simulated = np.asarray(bundle.pipeline.predict_simulate(X)).ravel()
     assert np.array_equal(encrypted_labels, simulated)
+
+
+def test_key_upload_records_the_circuit_ciphertext_format(compiled):
+    client, task = compiled["client"], compiled["task"]
+    response = client.post(
+        f"/api/keys/{task}/v1",
+        content=b"public-evaluation-keys",
+        headers={"content-type": "application/octet-stream"},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["ciphertext_format"] == "concrete"
+    listed = client.get("/api/keys").json()["keys"]
+    match = next(entry for entry in listed if entry["key_uid"] == body["key_uid"])
+    assert match["ciphertext_format"] == "concrete"
+    revoked = client.delete(f"/api/keys/{body['key_uid']}")
+    assert revoked.status_code == 200
+
+
+def test_a_lifecycle_alias_resolves_for_client_specs_and_keys(compiled):
+    """``production`` is a lifecycle alias, not a version id: serving refs must resolve it."""
+    client, task = compiled["client"], compiled["task"]
+    promoted = client.post(
+        f"/api/registry/{task}/v1/promote", json={"state": "production"}
+    )
+    assert promoted.status_code == 200, promoted.text
+    specs = client.get(f"/api/models/{task}/production/client-specs")
+    assert specs.status_code == 200, specs.text
+    assert specs.headers["X-Model-Version"] == "v1"
+    uploaded = client.post(
+        f"/api/keys/{task}/production",
+        content=b"public-evaluation-keys",
+        headers={"content-type": "application/octet-stream"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    assert uploaded.json()["model_version"] == "v1"
+    revoked = client.delete(f"/api/keys/{uploaded.json()['key_uid']}")
+    assert revoked.status_code == 200

@@ -195,6 +195,7 @@ export default function Registry() {
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["registry", task] });
+    void queryClient.invalidateQueries({ queryKey: ["registry-task", task] });
     void queryClient.invalidateQueries({ queryKey: ["bundles", task] });
     void queryClient.invalidateQueries({ queryKey: ["tasks"] });
   };

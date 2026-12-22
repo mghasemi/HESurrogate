@@ -326,6 +326,23 @@ the Docs.
     base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
     `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
     tests pass; build/lint clean.
+  * **P6 — complete (P6.1–P6.2).** `webui/src/pages/EvaluationKeys.tsx`: exact security
+    notice; reference selector (lifecycle/named aliases or exact version) + `.ek` upload
+    returning `key_uid`/binding/format; Active Keys table (uid+copy, task, version+alias,
+    format, size, created/expires) with Revoke/Delete. `webui/src/pages/Inference.tsx`:
+    serving reference selector and pin-exact-version-to-production form with pin history
+    and top-bar `Serving` pill invalidation; client-specs archive + individual
+    client.zip/preprocessor.joblib downloads and copyable `HEModelClient` snippet; ciphertext
+    console (`.bin` payloads, registered key_uid with binding badge, `/predict-fhe`, headers
+    `X-FHE-Execution-Ms`/`X-Request-ID`/`X-Model-Version`/`X-HESurrogate-Rows`, encrypted
+    result download); client-side monitoring/retraining note with SDK hooks. Backend:
+    `KeyRecord.ciphertext_format` recorded at upload from the manifest; `resolve_version`
+    now resolves lifecycle aliases (production/staging/…) after exact ids and named aliases
+    (fixed a live 404 for `/api/models/{task}/production/client-specs`). Measured: 380
+    fast-tier tests (2 new), 48 Vitest, ruff/build/lint/sphinx clean; live key upload
+    (48.05 MiB, format concrete) + revoke, production pin with top-bar pill, client-specs
+    download, and real encrypted inference (`X-FHE-Execution-Ms=2895.413`, result 32.3 KiB).
+    Design + numbers: `docs/webui-design.md` P6.
   * **P5 — complete (P5.1–P5.2).** `webui/src/pages/QualityGates.tsx`: bundle selector
     labelled `alias - version` (lifecycle/named aliases, state fallback), policy form
     (partition, optional min_accuracy, max_accuracy_drop, min_label_agreement,

@@ -13,11 +13,13 @@ garbage that looks like a prediction.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from hesurrogate.bundle.he_bundle import manifest_path
 from hesurrogate.bundle.registry import HEModelRegistry
 
 from .. import audit
@@ -34,15 +36,26 @@ KEY_FORMS = ("evaluation_keys", "file", "key")
 
 
 def resolve_version(task_name: str, ref: str) -> str:
-    """Resolve an exact version id or a lifecycle alias to a version id.
+    """Resolve an exact version id, a named alias, or a lifecycle alias to a version id.
+
+    Exact ids win (an exact version whose id happens to be ``production`` is never shadowed);
+    named aliases are resolved by the registry itself; lifecycle aliases (``production``,
+    ``staging``, ``latest``, …) come from the task's ``aliases`` map.
 
     Raises:
         fastapi.HTTPException: 404 when the task or reference is unknown.
     """
     registry = HEModelRegistry(settings.registry_dir)
+    safe_task = safe_segment(task_name, "task name")
     try:
-        return registry.resolve_version(safe_segment(task_name, "task name"), ref)
+        return registry.resolve_version(safe_task, ref)
     except KeyError as error:
+        try:
+            alias_target = registry.summary(safe_task)["aliases"].get(ref)
+        except KeyError:
+            alias_target = None
+        if alias_target and alias_target in registry.versions(safe_task):
+            return str(alias_target)
         raise not_found(str(error)) from error
 
 
@@ -52,6 +65,20 @@ def _registry_target(task_name: str, version: str) -> dict[str, Any] | None:
         return registry.version_target(task_name, version)
     except KeyError:
         return None
+
+
+def _registry_ciphertext_format(task_name: str, version: str) -> str | None:
+    """Read the circuit's ciphertext format from its manifest (no circuit load)."""
+    registry = HEModelRegistry(settings.registry_dir)
+    try:
+        manifest = json.loads(
+            manifest_path(registry.bundle_path(task_name, version)).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError, KeyError):
+        return None
+    fhe = ((manifest.get("configuration") or {}).get("fhe") or {})
+    value = fhe.get("ciphertext_format")
+    return str(value) if value is not None else None
 
 
 @router.post("/{task_name}/{ref}", status_code=201)
@@ -86,6 +113,7 @@ async def upload_key(task_name: str, ref: str, request: Request, principal=Depen
             ),
         )
     target = _registry_target(task_name, version) or {}
+    ciphertext_format = _registry_ciphertext_format(task_name, version)
     try:
         record = await run_in_threadpool(
             key_store.put,
@@ -94,6 +122,7 @@ async def upload_key(task_name: str, ref: str, request: Request, principal=Depen
             version,
             payload,
             arch=target.get("arch"),
+            ciphertext_format=ciphertext_format,
         )
     except KeyError_ as error:
         status = 413 if "limit is" in str(error) else 409
@@ -111,6 +140,7 @@ async def upload_key(task_name: str, ref: str, request: Request, principal=Depen
         "key_uid": record.key_uid,
         "model_version": version,
         "arch": record.arch,
+        "ciphertext_format": record.ciphertext_format,
         "bytes": record.bytes,
         "sha256": record.sha256,
         "created_at": record.created_at,
