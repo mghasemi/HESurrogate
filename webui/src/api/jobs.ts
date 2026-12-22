@@ -15,8 +15,11 @@ import type {
   JobsResponse,
 } from "./types";
 
-export const listJobs = (taskName?: string) =>
-  get<JobsResponse>("/api/jobs", { query: { task_name: taskName } });
+export const listJobs = (
+  taskName?: string,
+  options: Pick<RequestOptions, "silent"> = {},
+) =>
+  get<JobsResponse>("/api/jobs", { query: { task_name: taskName }, ...options });
 
 /** Summaries of jobs actually live in this API process (cheap 4 s poll). */
 export const listActiveJobs = (
@@ -24,8 +27,10 @@ export const listActiveJobs = (
   options: Pick<RequestOptions, "silent"> = { silent: true },
 ) => get<ActiveJobsResponse>("/api/jobs/active", { query: { task_name: taskName }, ...options });
 
-export const getJob = (jobId: string) =>
-  get<JobRecord>(`/api/jobs/${encodeURIComponent(jobId)}`);
+export const getJob = (
+  jobId: string,
+  options: Pick<RequestOptions, "silent"> = {},
+) => get<JobRecord>(`/api/jobs/${encodeURIComponent(jobId)}`, options);
 
 export const renameJob = (jobId: string, label: string | null) =>
   patch<JobRecord>(`/api/jobs/${encodeURIComponent(jobId)}`, { label });

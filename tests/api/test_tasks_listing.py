@@ -55,3 +55,110 @@ def test_unknown_task_is_not_invented():
     client = TestClient(create_app(mount_runtime=False))
     tasks = client.get("/api/tasks").json()["tasks"]
     assert f"no-such-task-{uuid.uuid4().hex}" not in tasks
+
+
+def test_task_sharing_grants_changes_and_revokes_a_role():
+    from api import auth
+
+    client = TestClient(create_app(mount_runtime=False))
+    tag = uuid.uuid4().hex[:8]
+    task = f"ui-share-{tag}"
+    task_dir = settings.datasets_dir / task
+    task_dir.mkdir(parents=True, exist_ok=True)
+    username = f"share-user-{tag}"
+    user = auth.store().create_user(username, "Str0ng!Passw0rd", is_admin=False)
+    user_id = int(user["user_id"])
+    try:
+        listed = client.get(f"/api/tasks/{task}/shares")
+        assert listed.status_code == 200, listed.text
+        assert listed.json()["shares"] == []
+
+        granted = client.post(
+            f"/api/tasks/{task}/shares", json={"username": username, "role": "editor"}
+        )
+        assert granted.status_code == 200, granted.text
+        shares = granted.json()["shares"]
+        assert [(item["username"], item["role"]) for item in shares] == [(username, "editor")]
+
+        changed = client.post(
+            f"/api/tasks/{task}/shares", json={"username": username, "role": "owner"}
+        )
+        assert changed.status_code == 200, changed.text
+        assert changed.json()["shares"][0]["role"] == "owner"
+
+        missing_user = client.post(
+            f"/api/tasks/{task}/shares",
+            json={"username": f"no-such-user-{tag}", "role": "viewer"},
+        )
+        assert missing_user.status_code == 404
+
+        last_owner = client.delete(f"/api/tasks/{task}/shares/{user_id}")
+        assert last_owner.status_code == 409
+        assert "last owner" in last_owner.json()["detail"]
+
+        changed = client.post(
+            f"/api/tasks/{task}/shares", json={"username": username, "role": "editor"}
+        )
+        assert changed.status_code == 200, changed.text
+        removed = client.delete(f"/api/tasks/{task}/shares/{user_id}")
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["removed"] is True
+        assert removed.json()["shares"] == []
+    finally:
+        shutil.rmtree(task_dir, ignore_errors=True)
+
+
+def test_global_logs_filter_severity_text_and_keep_all_level_counts():
+    from api import logs
+
+    client = TestClient(create_app(mount_runtime=False))
+    tag = uuid.uuid4().hex[:8]
+    task = f"ui-logs-{tag}"
+    task_dir = settings.datasets_dir / task
+    task_dir.mkdir(parents=True, exist_ok=True)
+    job_id = uuid.uuid4().hex
+    job_file = settings.jobs_dir / f"{job_id}.json"
+    job = {"job_id": job_id, "task_name": task, "kind": "fhe_compile"}
+    try:
+        job_file.write_text(
+            json.dumps(
+                {
+                    **job,
+                    "status": "completed",
+                    "created_at": "2026-01-01T00:00:00+00:00",
+                    "updated_at": "2026-01-01T00:00:00+00:00",
+                    "result": None,
+                    "error": None,
+                }
+            ),
+            encoding="utf-8",
+        )
+        logs.store.append(job, "INFO", "compile started")
+        logs.store.append(job, "ERROR", "bit_width overflow in trial 2")
+
+        all_entries = client.get("/api/logs", params={"job_id": job_id})
+        assert all_entries.status_code == 200, all_entries.text
+        body = all_entries.json()
+        assert len(body["entries"]) == 2
+        assert body["counts_all"]["INFO"] == 1
+        assert body["counts_all"]["ERROR"] == 1
+
+        errors_only = client.get(
+            "/api/logs", params={"job_id": job_id, "levels": "ERROR"}
+        ).json()
+        assert [entry["level"] for entry in errors_only["entries"]] == ["ERROR"]
+        assert errors_only["counts_all"]["INFO"] == 1
+
+        text_match = client.get(
+            "/api/logs", params={"job_id": job_id, "query": "overflow"}
+        ).json()
+        assert len(text_match["entries"]) == 1
+        assert "overflow" in text_match["entries"][0]["message"]
+
+        bad_level = client.get("/api/logs", params={"job_id": job_id, "level": "LOUD"})
+        assert bad_level.status_code == 422
+        assert bad_level.headers["X-Reason"] == "unknown-log-level"
+    finally:
+        logs.store.clear(job_id)
+        job_file.unlink(missing_ok=True)
+        shutil.rmtree(task_dir, ignore_errors=True)

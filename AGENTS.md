@@ -326,6 +326,22 @@ the Docs.
     base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
     `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
     tests pass; build/lint clean.
+  * **P7 — complete (P7.1–P7.4).** `webui/src/pages/Jobs.tsx`: kind/status filters,
+    WebSocket tracker + 2 s record poll, >30 s heartbeat stall warning, Pause/Cancel/Resume
+    controls, trial telemetry from `result.audit.fhe` (candidate trials, overflow rejections,
+    bit-width range) and trial log lines. `webui/src/pages/Logs.tsx` over new
+    `GET /api/logs` (severity chips with `counts_all`, All levels / Warnings & above
+    shortcuts, job/task/project/text filters, live tail 2 s, detail drawer). 
+    `webui/src/pages/Settings.tsx`: browser API base/key, password change, user API keys,
+    task sharing/roles (new `GET/POST/DELETE /api/tasks/{task}/shares` routes, last-owner
+    409 guard), admin users and Audit log with Alias column + key-management events.
+    `webui/src/pages/Projects.tsx`: create/index/detail, validated status transitions,
+    editable decision/notes, append-only evidence, one-click attach of partitions/bundles/
+    jobs, and deterministic cited Draft Synthesis (no LLM call). Measured: 382 fast-tier
+    tests (2 new), 48 Vitest, ruff/build/lint/sphinx clean; live Jobs pause/resume and
+    4-trial telemetry, 24 log lines with severity/text filtering, user + share + audit
+    growth, and project evidence E1/E2 + draft citations with 0 error notes. Design +
+    numbers: `docs/webui-design.md` P7.
   * **P6 — complete (P6.1–P6.2).** `webui/src/pages/EvaluationKeys.tsx`: exact security
     notice; reference selector (lifecycle/named aliases or exact version) + `.ek` upload
     returning `key_uid`/binding/format; Active Keys table (uid+copy, task, version+alias,

@@ -753,3 +753,123 @@ execution headers and the limits of what the server can see.
 - Serving pin writes the registry's `production` lifecycle alias (and the version's state)
   rather than a separate pin record; pin history is the filtered registry audit, so it shows
   promotions/approvals/rollbacks rather than a dedicated immutable pin log.
+
+## P7 — System Stage (Jobs, Logs, Settings / Audit) & Research Projects
+
+### Why
+
+The control plane's observability and governance surfaces were still placeholders. P7 turns
+them into working views over the real APIs: a live job tracker with cooperative controls and
+trial telemetry, a cross-job log explorer with severity counts and detail drawers, the
+browser/account/sharing/admin/audit settings surface, and research projects with an
+append-only evidence trail and a cited draft synthesis.
+
+### Decisions
+
+- **Jobs (`webui/src/pages/Jobs.tsx`).**
+  - Kind filter groups the runtime's actual kinds (`fhe_experiment`/`fhe_baseline` under
+    "experiment / baseline", `fhe_compile` under compile, plus `nested_cv`,
+    `explain_report`, `sensitivity`); status filter lists all job statuses.
+  - Tracking opens the WebSocket `openJobStream` (status stream state badge) **and** a 2 s
+    `getJob` poll for heartbeat/trial telemetry. Heartbeat stall warning: a running job whose
+    `heartbeat_at` age exceeds 30 s shows a `stalled Ns` row badge and a page warning.
+  - Controls: **Pause** (`stopJob(jobId,"pause")`, cooperative, keeps checkpoint), **Stop /
+    Cancel** (`stopJob(jobId,"cancel")`), **Resume** (`resumeExperiment(task, jobId)` for
+    experiment/baseline jobs in paused/failed/interrupted/timed-out states; the success line
+    names the old job id from the mutation variables and the newly submitted job id).
+  - Trial telemetry: from the job result's `audit.fhe` (`candidate_trials`, `per_trial`,
+    `per_fold_telemetry.overflow_rejections`, max integer bit-width range) plus recent
+    structured log lines carrying `trial`/`phase`/`score`; overflow rejections are surfaced
+    as a stat and per-candidate badges.
+- **Logs (`webui/src/pages/Logs.tsx`, backend `api/routers/logs.py`).**
+  - New `GET /api/logs` global view over `api.logs.JobLogStore.query`: filters `job_id`,
+    `task_name`, `kind`, `project_id`, `level`/`levels`, `query` (text), `limit`,
+    `since_seq`. It derives visible task names through the task ACL and returns
+    `counts_all` (counts across every severity under the non-severity filters) alongside the
+    selected page's `counts`.
+  - `project_id` resolves the project's evidence `refs.job_id` set first; a project without
+    job references returns no log lines rather than falling back to all task jobs.
+  - UI: severity chips with live counts from `counts_all`, "All levels" / "Warnings & above"
+    shortcuts, job/task/project/text filters, limit, refresh-now, live-tail checkbox (2 s
+    poll), newest-first table, and an **Entry detail** drawer showing metadata JSON plus any
+    `detail`/traceback string.
+- **Settings / Audit (`webui/src/pages/Settings.tsx`, backend sharing routes in
+  `api/routers/tasks.py`).**
+  - Browser API Base URL / API Key card (localStorage, effective base, auth posture,
+    principal/session summary).
+  - Password change card (current/new/confirm; explains shared-key/open-mode refusal).
+  - User API keys: create with name (secret shown once + copy), list prefixes/last used,
+    revoke.
+  - Task sharing & ownership: new owner/admin endpoints `GET /api/tasks/{task}/shares`,
+    `POST /api/tasks/{task}/shares` (`{username, role}`), `DELETE
+    /api/tasks/{task}/shares/{user_id}`. UI table with role badges (viewer/editor/owner),
+    grant/update form, remove, open-mode warning, and the last-owner guard (409). Grants are
+    audited as `task.share` / `task.unshare`.
+  - Admin user management: list users, create user (admin flag), toggle active/admin, reset
+    password, revoke sessions (403 handled as an error note for non-admins).
+  - Audit log table from `GET /api/auth/audit` with an **Alias** column, key-management
+    events (`evaluation_key.upload/revoke`, `api_key.create/revoke`) and sharing/user events;
+    details JSON excludes fields already shown. `evaluation_key.upload` audit records now
+    include `alias` when the upload reference differed from the resolved version.
+- **Projects (`webui/src/pages/Projects.tsx`).**
+  - Create project (title, question, hypothesis, task link, decision criterion), project
+    index, detail card with status visualizer, allowed next-status buttons (backend validates
+    the transition), editable decision/notes and append-only evidence table with citation
+    badges `[E#]`.
+  - Related-artifacts card for the project task: dataset partitions, registered
+    HEModelBundle versions (clear/simulated accuracy, agreement, bit-width, PBS), recent
+    jobs; one-click **Attach** actions append evidence with exact refs (manifest digest,
+    version, metrics, job_id, partition).
+  - Optional **Draft Synthesis**: deterministic local Markdown built only from project
+    fields, evidence entries and the computed artifacts on screen; cites `[E#]`/`[B#]`/
+    `[D#]`/`[J#]`; copy/download `.md`. It explicitly states no LLM call was made.
+- **Client API/types**: new `logs.ts` (`queryLogs`, `GlobalLogsResponse`/`GlobalLogQuery`),
+  task-share clients in `tasks.ts` (`TaskSharesResponse`, `TaskShare`, `ShareGrantRequest`),
+  silent options on `listJobs`/`getJob` for polling.
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| Python fast tier | **382 tests** pass (2 new: task sharing grant/role-change/last-owner 409/revoke; global log filter severity/text with `counts_all` and 422 unknown level) |
+| `ruff check .` | clean |
+| `npm run test` | 5 files, 48 tests pass |
+| `npm run build` | passes; `Jobs` 14.41 kB (4.87 kB gzip), `Logs` 8.55 kB (3.06 kB gzip), `Settings` 16.87 kB (4.81 kB gzip), `Projects` 19.18 kB (5.66 kB gzip) |
+| `npm run lint` | exit 0, no warnings in the four P7 pages |
+| Live Jobs — list/filter | `demo-p3` showed 3 jobs (explain_report, 2 fhe_compile completed); kind filter `explain_report` → 1 row; 6 jobs after launching two experiments; 0 error notes |
+| Live Jobs — tracker/telemetry | tracked explain_report via WebSocket (`stream: closed` once terminal); running experiment `b6b49fd8…` showed `stream: open`; completed experiment `641f0871…`: **4 candidate trials**, 4 evaluation-history rows, **max integer bit-width 6–6**, **8 folds scored**, **0 overflow rejections**, 0 compile failures |
+| Live Jobs — pause/resume | paused `b6b49fd8…` (API + UI showed `paused`, heartbeat 22 s ago); **Resume** created new job `5443f18e…`; caught a display bug where the success line repeated the new id, fixed to use the mutation's old job id |
+| Live Logs | 24 entries initially; chips `All levels (24)`, `Warnings & above (0)`, `DEBUG (0)`, `INFO (24)`, `WARNING (0)`, `ERROR (0)`, `CRITICAL (0)`; text filter `paused` → **1 row**; `Warnings & above` → 0 rows with empty message; detail drawer showed INFO, timestamp, `job b6b49fd8… · seq 5`, logger `hesurrogate.api`, task `demo-p3`, kind `fhe_experiment` and the paused message; live-tail badge `live tail · 2 s` toggled; 0 error notes |
+| Live Settings — user/share/audit | created user `p7browser`; granted `editor` on `demo-p3`; audit table grew from 2 key events to **4**, newest rows `task.share` (`target_user: p7browser, role: editor, target_user_id: 1`) and `user.create`, with the Alias column present; existing key upload/revoke rows (50,385,816 B) rendered; 0 error notes |
+| Live Projects | created project `0de217286380` on `demo-p3`; stats `2 partition(s) · 3 bundle(s) · 6 job(s)`; attached bundle evidence **E1** (manifest digest, metrics, bit-width 6, PBS 113) and job reference **E2**; status `proposed → under_investigation` with allowed next `supported / contradicted / inconclusive`; **Draft Synthesis** generated with citations `[E1]`, `[E2]` and labelled "no LLM call was made"; 0 error notes |
+
+### Deliberate non-goals for P7
+
+- No server-side log storage rewrite: `GET /api/logs` is a read-only query over the existing
+  per-job JSONL/ring store; it never mutates entries.
+- No client-side fake pause/resume: controls map directly to `POST /api/jobs/{id}/stop` and
+  `POST /api/experiments/{task}/{id}/resume`; unavailable actions are disabled with a
+  reason, and the backend refuses completed/ non-live jobs.
+- No LLM synthesis endpoint: the plan's Draft Synthesis is optional; this implementation
+  ships a deterministic, cited local draft instead of inventing facts or calling a model.
+
+### Honest gaps
+
+- Pause/Resume are domain-limited: only experiment/baseline kinds have saved requests and a
+  resumable flag; resume re-submits a fresh job rather than continuing a dead process's
+  checkpoint (the UI and API response say so).
+- The live tracker combines WebSocket status frames with a 2 s record poll; WebSocket frames
+  are sent on status change, so heartbeat/trial updates arrive through the poll while a job
+  stays in the same status.
+- The Logs project filter only sees jobs referenced by the project's evidence (`refs.job_id`);
+  jobs on a project's task that were never attached show under the task filter, not the
+  project filter.
+- Settings' password change and API-key management are disabled for open-mode anonymous or
+  shared-key principals (the API has no account to attach them to); admin toggles and
+  session revocation were not live-exercised beyond user creation and sharing in the open
+  scratch deployment.
+- Audit "Alias" is populated when the event carries `alias` (new `evaluation_key.upload`
+  records when the request used an alias); older events predate that field and render "—".
+- Project task linkage is chosen at creation; there is no project-sharing UI (task sharing
+  endpoints are implemented and tested; project ACL exists in the backend module but has no
+  dedicated share routes in this pass).

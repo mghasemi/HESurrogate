@@ -187,6 +187,11 @@ export interface JobLogsResponse {
   total: number;
 }
 
+export interface GlobalLogsResponse extends JobLogsResponse {
+  /** Counts across every severity under the non-severity filters (for the chips). */
+  counts_all: Record<LogLevel, number>;
+}
+
 export interface JobLogQuery {
   level?: LogLevel;
   /** Comma-separated explicit severity set, e.g. "WARNING,ERROR". */
@@ -195,6 +200,40 @@ export interface JobLogQuery {
   limit?: number;
   since_seq?: number;
   [key: string]: string | number | undefined;
+}
+
+export interface GlobalLogQuery {
+  job_id?: string;
+  task_name?: string;
+  kind?: string;
+  project_id?: string;
+  level?: string;
+  levels?: string;
+  query?: string;
+  limit?: number;
+  since_seq?: number;
+  [key: string]: string | number | undefined;
+}
+
+export interface TaskShare {
+  user_id: number;
+  username: string | null;
+  is_active: boolean;
+  role: "viewer" | "editor" | "owner";
+  granted_by: number | null;
+  created_at: string;
+}
+
+export interface TaskSharesResponse {
+  kind: string;
+  resource_id: string;
+  shares: TaskShare[];
+  auth_enforced: boolean;
+}
+
+export interface ShareGrantRequest {
+  username: string;
+  role: "viewer" | "editor" | "owner";
 }
 
 /* ------------------------------------------------------------------ */

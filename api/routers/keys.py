@@ -132,6 +132,7 @@ async def upload_key(task_name: str, ref: str, request: Request, principal=Depen
         principal=principal,
         task=task_name,
         version=version,
+        alias=ref if ref != version else None,
         key_uid=record.key_uid,
         bytes=record.bytes,
         sha256=record.sha256,

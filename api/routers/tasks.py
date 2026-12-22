@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
-from .. import acl
+from .. import acl, audit, auth
 from ..config import settings
+from ..deps import not_found, require_user, unprocessable
 
 router = APIRouter(prefix="/api", tags=["tasks"])
 
@@ -67,3 +70,93 @@ def known_tasks() -> set[str]:
 def list_tasks() -> dict[str, list[str]]:
     """Sorted task names the caller may see (powers the shared task picker)."""
     return {"tasks": sorted(acl.visible_ids(acl.TASK, known_tasks()))}
+
+
+class ShareRequest(BaseModel):
+    """Grant one account a role on a task."""
+
+    username: str = Field(min_length=1, max_length=64)
+    role: Literal["viewer", "editor", "owner"] = "viewer"
+
+
+def _require_known_task(task_name: str) -> None:
+    if task_name not in known_tasks():
+        raise not_found(f"No such task: {task_name!r}")
+
+
+def _shares_response(task_name: str) -> dict:
+    return {
+        **acl.shares_payload(acl.TASK, task_name),
+        "auth_enforced": bool(settings.auth_enforced),
+    }
+
+
+@router.get("/tasks/{task_name}/shares")
+def list_task_shares(task_name: str, principal=Depends(require_user())) -> dict:
+    """Owners/admins list who has which role on a task."""
+    _require_known_task(task_name)
+    acl.require_ownership(acl.TASK, task_name, principal)
+    return _shares_response(task_name)
+
+
+@router.post("/tasks/{task_name}/shares")
+def grant_task_share(
+    task_name: str, body: ShareRequest, principal=Depends(require_user())
+) -> dict:
+    """Grant (or change) one user's role on a task; audited as ``task.share``."""
+    _require_known_task(task_name)
+    acl.require_ownership(acl.TASK, task_name, principal)
+    user = next(
+        (item for item in auth.store().list_users() if item.get("username") == body.username),
+        None,
+    )
+    if user is None:
+        raise not_found(f"No such user: {body.username!r}")
+    try:
+        grant = acl.store().set_role(
+            acl.TASK,
+            task_name,
+            int(user["user_id"]),
+            body.role,
+            granted_by=principal.user_id if principal.user_id is not None else None,
+        )
+    except acl.AclError as error:
+        raise unprocessable(str(error), reason="invalid-share") from error
+    audit.record(
+        "task.share",
+        principal=principal,
+        task=task_name,
+        target_user=body.username,
+        target_user_id=int(user["user_id"]),
+        role=body.role,
+    )
+    return {**_shares_response(task_name), "grant": grant}
+
+
+@router.delete("/tasks/{task_name}/shares/{user_id}")
+def revoke_task_share(
+    task_name: str, user_id: int, principal=Depends(require_user())
+) -> dict:
+    """Remove one user's grant; the last owner cannot be removed."""
+    _require_known_task(task_name)
+    acl.require_ownership(acl.TASK, task_name, principal)
+    grants = acl.store().list_grants(acl.TASK, task_name)
+    grant = next((item for item in grants if int(item["user_id"]) == int(user_id)), None)
+    if grant is None:
+        raise not_found(f"No grant for user {user_id!r} on task {task_name!r}")
+    if grant["role"] == "owner":
+        owners = [item for item in grants if item["role"] == "owner"]
+        if len(owners) <= 1:
+            raise HTTPException(
+                status_code=409,
+                detail="cannot remove the last owner of a task; grant another owner first",
+            )
+    removed = acl.store().remove_role(acl.TASK, task_name, int(user_id))
+    audit.record(
+        "task.unshare",
+        principal=principal,
+        task=task_name,
+        target_user_id=int(user_id),
+        role=grant["role"],
+    )
+    return {**_shares_response(task_name), "removed": bool(removed)}

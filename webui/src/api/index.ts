@@ -16,6 +16,7 @@ export * from "./health";
 export * from "./tasks";
 export * from "./auth";
 export * from "./jobs";
+export * from "./logs";
 export * from "./datasets";
 export * from "./experiments";
 export * from "./compilation";
