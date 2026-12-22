@@ -121,4 +121,6 @@ a compiled-concrete wheel.
 `webui/legacy/index.html`) and `hesurrogate_mcp/`
 (MCP server) are **host applications**, not importable library modules: they need the
 `[api]` / `[mcp]` extras and are documented in `phase6-design.md` / `webui-design.md` rather
-than generated from docstrings.
+than generated from docstrings. The multi-dataset cohort EDA layer lives in `api/cohort.py`
+and `api/linkage.py` and is documented in {doc}`../guides/cohort-eda` and the cohort section
+of {doc}`../api-design`.

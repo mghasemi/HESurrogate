@@ -8,7 +8,7 @@ mirroring `hesurrogate_web_ui_implementation_plan.md` (local-only, `~/Downloads/
 
 ## Page map
 
-The SPA has 17 routes in six sidebar groups (`webui/src/layout/navigation.ts`), served by
+The SPA has 20 routes in six sidebar groups (`webui/src/layout/navigation.ts`), served by
 lazy-loaded page chunks under `webui/src/pages/`:
 
 | Group | Route | Page | Documented in |
@@ -16,6 +16,9 @@ lazy-loaded page chunks under `webui/src/pages/`:
 | Overview | `/` | Dashboard | P1 |
 | Overview | `/projects` | Projects | P7 |
 | 1. Data | `/datasets` | Datasets | P1 |
+| 1. Data | `/compare` | Dataset Compare | P9 |
+| 1. Data | `/linkage` | Dataset Linkage | P9 |
+| 1. Data | `/cohort-report` | Cohort Report | P9 |
 | 1. Data | `/preprocessing` | Data Preprocessing | P1 |
 | 1. Data | `/features` | Feature Analysis | P1 |
 | 1. Data | `/design` | Experiment Design | P1 |

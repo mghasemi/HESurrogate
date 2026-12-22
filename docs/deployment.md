@@ -98,6 +98,7 @@ for path, ops in sorted(schema['paths'].items()):
 | `GET /api/datasets/{task}`, `POST …/partitions`, `…/{partition}/preprocessing`, `…/preflight`, `…/eda-report[/{fmt}]` | control | upload partitions, tiered EDA, advisory FHE pre-flight |
 | `GET …/{partition}/{preview,partition-drift,duplicates,sensitive-scan,encoding-preview}`, `PUT …/{target,ignored-columns}`, `POST …/encode-target` | control | dataset inspection, PII scan, encoding-width preview, drift, label encoding to a new partition |
 | `POST /api/datasets/{task}/impute`, `…/clip-outliers`, `…/deduplicate` | control | materialised transforms with lineage |
+| `POST /api/datasets/{task}/compare`, `…/linkage`, `GET …/cohort-report` | control | plaintext multi-partition cohort EDA, key discovery / exact-join diagnostics, Markdown/JSON/ZIP/PDF cohort report |
 | `POST /api/sensitivity/{task}/{run,correlation-threshold}`, `GET …/correlation-matrix` | control | SensAprx sensitivity and correlation pruning |
 | `POST /api/design/{initial-plan,suggest}`, `/latin-hypercube`, `/suggest-next` | control | LHS + GP-LCB experiment design |
 | `POST /api/experiments/{task}/run`, `GET /api/experiments/catalog`, `…/partitions`, `…/{job_id}/leaderboard`, `POST …/baseline`, `…/resume` | control | FHE-aware search as a job |

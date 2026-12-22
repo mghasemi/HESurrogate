@@ -113,6 +113,7 @@ can accept. The canonical list is the OpenAPI document the control plane serves
 | monitoring / `quality_gates` on live traffic | `POST /api/gates/{task}/{version}/evaluate` | Gates run on a partition, before promotion; live monitoring is a client-side hook. |
 | `POST /api/explain/{task}` (fitted model) | `POST /api/explain/{task}/{version}/{global,sensitivity}` | Explanations evaluate the **simulated circuit**, against a named record. |
 | `GET /api/experiments` (dashboard) | kept by `api/routers/legacy.py` | The Phase-6 dashboard surface still answers; the domain route is `…/{task}/run`. |
+| — | `POST /api/datasets/{task}/compare`, `…/linkage`, `GET …/cohort-report` | New: plaintext multi-dataset cohort EDA, linkage diagnostics and report exports; no SKSurrogate counterpart. |
 
 ## What the migration costs
 

@@ -142,9 +142,10 @@ State lives under one root (`HESURROGATE_API_HOME`, default `./var/hesurrogate-a
 `datasets/ jobs/ logs/ bundles/ keys/ registry/ projects/ reports/ checkpoints/ auth/ audit/`.
 The API is a **host application** (`api/`, not packaged in the wheel) with two planes:
 
-* **control plane** — datasets + tiered EDA, FHE-aware search jobs, compilation, bundle
-  inspection, evaluation/explainability, quality gates, architecture-gated registry, research
-  projects. Plaintext search, `fhe="simulate"` scoring.
+* **control plane** — datasets + tiered EDA, multi-dataset cohort EDA (compare, linkage,
+  cohort report), FHE-aware search jobs, compilation, bundle inspection, evaluation/
+  explainability, quality gates, architecture-gated registry, research projects. Plaintext
+  search, `fhe="simulate"` scoring.
 * **serving plane** — `client-specs` + stored public evaluation keys + `predict-fhe` over
   serialized ciphertexts. No route parses a feature row, and the client keeps the secret key.
 
@@ -181,7 +182,8 @@ env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs
 | [`docs/phase7-design.md`](docs/phase7-design.md) | Rust export and the TFHE-rs refusal (upstream-blocked) |
 | [`docs/phase8-design.md`](docs/phase8-design.md) | notebooks, benchmark suite, documentation site |
 | [`docs/api-design.md`](docs/api-design.md) | control plane + serving plane layers, client flow, measurements, gaps |
-| [`docs/webui-design.md`](docs/webui-design.md) | React/Vite SPA: phases P0.1–P8, page map, tests, Docker |
+| [`docs/guides/cohort-eda.md`](docs/guides/cohort-eda.md) | multi-dataset cohort EDA: compare, linkage, cohort reports (API + Web UI), method contracts, caveats |
+| [`docs/webui-design.md`](docs/webui-design.md) | React/Vite SPA: phases P0.1–P9, page map, cohort-EDA pages, tests, Docker |
 | [`docs/deployment.md`](docs/deployment.md) | operator guide, artifacts, keys, routes, gates, exclusions |
 | [`docs/migration-from-sksurrogate.md`](docs/migration-from-sksurrogate.md) | porting a SKSurrogate task and what cannot migrate |
 | [`docs/notebooks.md`](docs/notebooks.md) | the three executed example notebooks |
