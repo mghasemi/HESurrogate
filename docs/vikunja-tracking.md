@@ -61,12 +61,17 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | `P8.2` | 1051 |
 | `P8.3` | 1052 |
 
+| Extra task | Global task id |
+| :--- | ---: |
+| Review 2026-12-22 (doc/tracker inconsistencies) | 1126 |
+
 ## Status snapshot (2026-12-22)
 
 | Item | State |
 | :--- | :--- |
 | P0.1, P0.2 (amd64), P0.3 | done |
 | P0.4 (linux/arm64) | **open — blocked upstream** (no aarch64 wheel; Zama image amd64-only) |
+| P0 | open — only P0.4 remains, upstream-blocked |
 | P1.1, P1.2, P1.3, P1 | done (catalogue, split pipeline, torch/Brevitas/ONNX adapters) |
 | P2.1–P2.5, P2 | done (search space, simulation scoring, penalties, profiler/objective, search + AML/audit) |
 | P3.1–P3.3, P3 | done (calibration coverage, compilation + artifacts, three-way verification gate) |
@@ -83,13 +88,20 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | P8.2 (benchmark suite across linear/tree/XGBoost/QAT) | done |
 | P8.3 (deployment + migration guides) | done, hosting still open (Read the Docs or gh-pages needs an account decision) |
 | P8 | done (P8.1–P8.3 closed 2026-12-21; hosting the built site remains an account decision) |
+| Review task 1126 | done (2026-12-22) — catalogue count 20 + pin test, P8 status, test-count snapshot |
 
 Documentation is now a gate, not a release chore: `docs/` is a Sphinx + MyST site
 (`docs/conf.py`, `.readthedocs.yaml`, `requirements-docs.txt`) with per-module autosummary
 API pages generated from the docstrings. Phase 8 closed the remaining content — the executed
 notebook suite (`docs/notebooks.md`), the deployment guide and the SKSurrogate migration guide
 — so what is left is hosting the built site (Read the Docs or gh-pages), which needs an
-account decision rather than code.
+account decision rather than code. The 2026-12-22 coverage audit added `docs/phase0-design.md`
+and `docs/phase8-design.md`, expanded `phase1-3-design.md` to P1.1/P1.2/P1.3, refreshed
+`README.md` and `docs/index.md`, completed the API/Web UI pages and the deployment route
+inventory (commit `4ed9415`); `sphinx -W` builds clean.
+
+Project 42 totals: 44 tasks, 40 done, 4 open — the two upstream-blocked children (1053, 1048)
+and their parents (1014, 1046).
 
 Test state (2026-12-22): `pytest -m "not fhe_compile and not fhe_execute"` → 383 tests;
 the full suite collects 395 (12 Tier-2 `fhe_compile`/`fhe_execute` tests) on this host.
@@ -121,7 +133,7 @@ described in `docs/api-design.md`; its measured snapshot is `benchmarks/api_flow
 | Project | **HESurrogate API — Control Plane & Serving (P0–P8)** |
 | Project id | **43** |
 | Tasks | 34 (9 phase parents + 25 subtasks) |
-| State | all delivered and closed (2026-12-21) |
+| State | all delivered and closed (2026-12-21); review correction notes appended 2026-12-22 on 1083 (five HTTP-backed MCP tools) and 1086 (`EXPOSE 8013`) |
 
 | Plan item | Global task id |
 | :--- | ---: |
@@ -166,15 +178,16 @@ the per-project `#index`.
 ## The Web UI plan (`hesurrogate_web_ui_implementation_plan.md`)
 
 The React/Vite control-plane frontend is a **third** plan and a **third** Vikunja
-project. The plan file lives outside the repo (`~/Downloads/`); the existing
-`webui/index.html` is the Phase-6 static dashboard this plan replaces.
+project. The plan file lives outside the repo (`~/Downloads/`); the legacy Phase-6
+single-file dashboard now lives at `webui/legacy/index.html` (replaced by the SPA in
+`webui/src/`, documented in `docs/webui-design.md`).
 
 | Field | Value |
 | :--- | :--- |
 | Project | **HESurrogate Web UI — React/Vite Control-Plane Frontend (P0–P8)** |
 | Project id | **44** |
 | Tasks | 35 (9 phase parents + 26 subtasks) |
-| State | P0.1–P8.3 done (2026-12-22); phase parent P8 closed (children 1123/1124/1125) |
+| State | all 35 tasks done — P0.1–P8.3 delivered (2026-12-22); phase parent P8 closed (children 1123/1124/1125) |
 
 | Plan item | Global task id |
 | :--- | ---: |
