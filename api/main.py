@@ -65,7 +65,9 @@ from .routers import experiments as experiments_router
 from .routers import explain as explain_router
 from .routers import gates as gates_router
 from .routers import health as health_router
+from .routers import inference as inference_router
 from .routers import jobs as jobs_router
+from .routers import keys as keys_router
 from .routers import legacy
 from .routers import registry as registry_router
 from .routers import reports as reports_router
@@ -457,6 +459,8 @@ def create_app(
     app.include_router(reports_router.router)
     app.include_router(gates_router.router)
     app.include_router(registry_router.router)
+    app.include_router(keys_router.router)
+    app.include_router(inference_router.router)
     app.include_router(jobs_router.router)
     app.include_router(legacy.router)
 
@@ -479,6 +483,23 @@ def create_app(
         from hesurrogate.runtime.server.app import create_app as create_runtime
 
         app.mount("/runtime", create_runtime(runtime_root or registry))
+
+    # Hybrid bundles are a *second runtime* (concrete drives its own protocol at the app
+    # root: /list_shapes, /get_client, /add_key, /compute), so each one is mounted rather
+    # than re-implemented. The mount prefix is the model name, which is exactly what the
+    # plan's /api/hybrid/{model_name}/... paths expect.
+    hybrid_root = Path(os.environ.get("HESURROGATE_HYBRID_ROOT") or settings.root / "hybrid")
+    if hybrid_root.is_dir():
+        from hesurrogate.runtime.server.hybrid import create_hybrid_app
+
+        for bundle in sorted(hybrid_root.glob("*.hybridbundle")):
+            name = bundle.name[: -len(".hybridbundle")]
+            app.mount(
+                f"/api/hybrid/{name}",
+                create_hybrid_app(
+                    bundle, key_root=settings.keys_dir / "hybrid" / name
+                ),
+            )
 
     return app
 
