@@ -438,7 +438,8 @@ export interface ExperimentCandidate {
   status?: string | null;
   stage?: string | null;
   params?: Record<string, unknown>;
-  n_bits?: number | null;
+  /** Integer for linear/MLP terminals; `{op_inputs, op_leaves}` for tree terminals. */
+  n_bits?: number | Record<string, number> | null;
   max_depth?: number | null;
   n_estimators?: number | null;
   evaluation_mode?: string | null;
@@ -510,7 +511,8 @@ export interface BundleArtifactRecord {
 
 export interface BundleFheSummary {
   ciphertext_format?: string | null;
-  n_bits?: number | null;
+  /** Integer for linear/MLP terminals; `{op_inputs, op_leaves}` for tree terminals. */
+  n_bits?: number | Record<string, number> | null;
   max_integer_bit_width?: number | null;
   programmable_bootstrap_count?: number | null;
   compilation_seconds?: number | null;

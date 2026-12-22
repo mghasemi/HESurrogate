@@ -59,6 +59,24 @@ import {
 } from "../components/ui";
 import { useTask } from "../layout/tasks";
 
+/** Collapse the int | [min,max] | {op_inputs, op_leaves} shapes to one width. */
+function numericNBits(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) {
+    const numbers = value.filter(
+      (entry): entry is number => typeof entry === "number" && Number.isFinite(entry),
+    );
+    return numbers.length ? Math.max(...numbers) : null;
+  }
+  if (value && typeof value === "object") {
+    const numbers = Object.values(value as Record<string, unknown>).filter(
+      (entry): entry is number => typeof entry === "number" && Number.isFinite(entry),
+    );
+    return numbers.length ? Math.max(...numbers) : null;
+  }
+  return null;
+}
+
 const TERMINAL = new Set(["completed", "failed", "cancelled", "timed_out", "interrupted"]);
 const DIRECT_ARTIFACTS = new Set(["client.zip", "server.zip", "preprocessor.joblib"]);
 
@@ -1300,7 +1318,7 @@ export default function Bundles() {
             : "StandardScaler",
         partition: String(dataset.partition ?? "train"),
         calibrationPartition: String(calibration.partition ?? "calibration"),
-        nBits: Number(nBitsRaw ?? fhe.n_bits ?? 4),
+        nBits: numericNBits(nBitsRaw ?? fhe.n_bits) ?? 4,
         errorMode,
         errorRate: spec.error_rate != null ? String(spec.error_rate) : "",
         roundingText:

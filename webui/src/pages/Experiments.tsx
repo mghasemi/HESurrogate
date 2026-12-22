@@ -87,6 +87,23 @@ function optionalInt(text: string): number | null {
   return value === null ? null : Math.trunc(value);
 }
 
+/**
+ * A candidate's `n_bits` is an integer for linear/MLP terminals and a dict
+ * (`{op_inputs, op_leaves}`) for tree terminals, straight from concrete-ml. The compile
+ * request takes integer bounds, so a dict collapses to its widest value.
+ */
+function candidateNBits(candidate: ExperimentCandidate): number | null {
+  const raw = candidate.n_bits as unknown;
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const values = Object.values(raw as Record<string, unknown>).filter(
+      (value): value is number => typeof value === "number" && Number.isFinite(value),
+    );
+    return values.length ? Math.max(...values) : null;
+  }
+  return null;
+}
+
 function parseRounding(text: string): number | number[] | null {
   if (!text.trim()) return null;
   const parts = text
@@ -460,9 +477,10 @@ export default function Experiments() {
       setClientStep(String(spec.client_steps[0]));
     }
     const params = candidate.params ?? {};
-    if (candidate.n_bits !== null && candidate.n_bits !== undefined) {
-      setNBitsMin(candidate.n_bits);
-      setNBitsMax(candidate.n_bits);
+    const bits = candidateNBits(candidate);
+    if (bits !== null) {
+      setNBitsMin(bits);
+      setNBitsMax(bits);
     }
     if (candidate.max_depth !== null && candidate.max_depth !== undefined) {
       setDepthMin(candidate.max_depth);
@@ -490,15 +508,16 @@ export default function Experiments() {
   };
 
   const promoteCandidate = (candidate: ExperimentCandidate) => {
-    if (!jobId || candidate.n_bits === null || candidate.n_bits === undefined) return;
+    const bits = candidateNBits(candidate);
+    if (!jobId || bits === null) return;
     const spec = (board?.spec ?? {}) as Record<string, unknown>;
     const params = candidate.params ?? {};
     const rate = typeof params.fhe_error_rate === "number" ? params.fhe_error_rate : null;
     const mode =
       params.fhe_error_mode === "global_p_error" ? "global_p_error" : errorMode || "p_error";
     const fheSpace: FHESearchSpace = {
-      n_bits_min: candidate.n_bits,
-      n_bits_max: candidate.n_bits,
+      n_bits_min: bits,
+      n_bits_max: bits,
       error_mode: mode,
       p_error: mode === "p_error" ? rate : null,
       global_p_error: mode === "global_p_error" ? rate : null,
@@ -513,7 +532,7 @@ export default function Experiments() {
           ? { min: candidate.n_estimators, max: candidate.n_estimators }
           : undefined,
     };
-    const version = `ui-${jobId.slice(0, 6)}-t${String(candidate.trial)}-b${candidate.n_bits}-${Date.now().toString(36).slice(-4)}`;
+    const version = `ui-${jobId.slice(0, 6)}-t${String(candidate.trial)}-b${bits}-${Date.now().toString(36).slice(-4)}`;
     const body: CompileRequest = {
       estimator: String(spec.estimator ?? effectiveEstimator),
       fhe_search_space: fheSpace,
@@ -1101,12 +1120,11 @@ export default function Experiments() {
                         className="btn small"
                         disabled={
                           promote.isPending ||
-                          candidate.n_bits === null ||
-                          candidate.n_bits === undefined ||
+                          candidateNBits(candidate) === null ||
                           candidate.penalised
                         }
                         title={
-                          candidate.n_bits === null
+                          candidateNBits(candidate) === null
                             ? "This row is a plaintext structure screen; only the compiled winner can be promoted."
                             : "Compile this candidate into a bundle"
                         }

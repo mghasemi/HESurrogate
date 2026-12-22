@@ -53,6 +53,7 @@ const mocked = {
   runExperiment: vi.mocked(api.runExperiment),
   getJob: vi.mocked(api.getJob),
   leaderboard: vi.mocked(api.leaderboard),
+  compileVersion: vi.mocked(api.compileVersion),
 };
 
 class ResizeObserverStub {
@@ -206,6 +207,12 @@ beforeEach(() => {
     error: null,
   });
   mocked.leaderboard.mockResolvedValue(LEADERBOARD);
+  mocked.compileVersion.mockResolvedValue({
+    job_id: "cjob-1",
+    status: "queued",
+    kind: "fhe_compile",
+    version: "ui-job-1-twinner-b4-xxxx",
+  });
 });
 
 afterEach(() => {
@@ -352,5 +359,68 @@ describe("Pareto chart", () => {
     await user.selectOptions(screen.getByLabelText("Pareto cost axis"), "latency");
     expect(await screen.findByText("Latency proxy (ms/row)")).toBeTruthy();
     expect(screen.getByText(/Each point is one evaluated candidate/)).toBeTruthy();
+  });
+
+  it("promotes a tree candidate whose n_bits arrives as an {op_inputs, op_leaves} dict", async () => {
+    mocked.leaderboard.mockResolvedValue({
+      ...LEADERBOARD,
+      candidates: [
+        {
+          trial: 0,
+          status: "complete",
+          stage: "structure_screen",
+          n_bits: null,
+          evaluation_mode: "plaintext",
+          cv_score: 0.97,
+          pipeline_summary: "StandardScaler -> DecisionTreeClassifier",
+        },
+        {
+          trial: "winner",
+          status: "complete",
+          stage: "fhe_rescore",
+          params: { fhe_n_bits: { op_inputs: 4, op_leaves: 4 } },
+          n_bits: { op_inputs: 4, op_leaves: 4 },
+          evaluation_mode: "simulate",
+          max_integer_bit_width: 6,
+          pipeline_summary: "StandardScaler | DecisionTreeClassifier (n_bits={'op_inputs': 4, 'op_leaves': 4})",
+          clear_score: 1.0,
+          simulated_refit_score: 1.0,
+          clear_vs_simulated_delta: 0,
+          is_best: true,
+        },
+      ],
+    });
+
+    renderPage();
+    await waitForForm();
+
+    const user = userEvent.setup();
+    await typeNumber("n_bits min", "4");
+    await typeNumber("n_bits max", "4");
+    await user.click(screen.getByRole("button", { name: "Run FHE search" }));
+
+    expect(await screen.findByText("Top pipelines")).toBeTruthy();
+    const promoteButtons = screen.getAllByRole("button", {
+      name: "Promote to Bundle",
+    }) as HTMLButtonElement[];
+    expect(promoteButtons).toHaveLength(2);
+    expect(promoteButtons[0].disabled).toBe(false); // best/compiled tree winner sorts first
+    expect(promoteButtons[1].disabled).toBe(true); // plaintext structure screen
+
+    await user.click(promoteButtons[0]);
+    await waitFor(() => expect(mocked.compileVersion).toHaveBeenCalledTimes(1));
+    const [taskName, version, body] = mocked.compileVersion.mock.calls[0];
+    expect(taskName).toBe("toy");
+    expect(version).toMatch(/^ui-job-1-twinner-b4-/);
+    expect(body.estimator).toBe("DecisionTreeClassifier");
+    expect(body.fhe_search_space).toMatchObject({ n_bits_min: 4, n_bits_max: 4 });
+    expect(await screen.findByText(/Compilation job cjob-1 submitted/)).toBeTruthy();
+
+    // Tune collapses the same dict into integer form fields.
+    await typeNumber("n_bits min", "8");
+    await typeNumber("n_bits max", "8");
+    await user.click(screen.getAllByRole("button", { name: "Tune" })[0]);
+    expect(Number((screen.getByLabelText("n_bits min") as HTMLInputElement).value)).toBe(4);
+    expect(Number((screen.getByLabelText("n_bits max") as HTMLInputElement).value)).toBe(4);
   });
 });
