@@ -60,10 +60,15 @@ from .routers import bundles as bundles_router
 from .routers import compilation as compilation_router
 from .routers import datasets as datasets_router
 from .routers import design as design_router
+from .routers import evaluation as evaluation_router
 from .routers import experiments as experiments_router
+from .routers import explain as explain_router
+from .routers import gates as gates_router
 from .routers import health as health_router
 from .routers import jobs as jobs_router
 from .routers import legacy
+from .routers import registry as registry_router
+from .routers import reports as reports_router
 from .safety import UnsafeName
 
 __all__ = ["create_app", "create_control_plane"]
@@ -447,6 +452,11 @@ def create_app(
     app.include_router(experiments_router.router)
     app.include_router(compilation_router.router)
     app.include_router(bundles_router.router)
+    app.include_router(evaluation_router.router)
+    app.include_router(explain_router.router)
+    app.include_router(reports_router.router)
+    app.include_router(gates_router.router)
+    app.include_router(registry_router.router)
     app.include_router(jobs_router.router)
     app.include_router(legacy.router)
 

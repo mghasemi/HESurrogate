@@ -690,3 +690,82 @@ def settings_registry_root():
     from .config import settings
 
     return settings.registry_dir
+
+
+def load_compiled_bundle(
+    task_name: str,
+    version: str,
+    *,
+    verify: bool = True,
+) -> tuple[Any, dict[str, Any]]:
+    """Load a registered bundle with a **compiled** pipeline attached, for diagnostics.
+
+    A compiled circuit cannot be pickled (ctypes), so a bundle loaded from disk carries the
+    fitted quantised model and the manifest but *no* circuit. Simulation replays the circuit,
+    so every diagnostic would raise "no compiled circuit" — true, but useless.
+
+    This helper recompiles the recorded quantised model on the manifest's calibration
+    partition (recorded at compile time) and says so in its second return value. That circuit
+    is a **new compile of the same model**, not the recorded machine code: approximately
+    rounded circuits are not reproducible across compiles, so the caller must report
+    ``recompiled: true`` rather than claiming to describe the shipped circuit.
+
+    Args:
+        task_name: Registry task name.
+        version: Registered version (or alias).
+        verify: Verify every artifact digest while loading.
+
+    Returns:
+        ``(bundle, provenance)`` where ``provenance`` says whether the circuit was
+        recompiled and on which partition.
+
+    Raises:
+        FHEInputError: When the calibration partition needed for the recompile is missing.
+    """
+    import json as _json
+
+    from hesurrogate.bundle.he_bundle import manifest_path
+    from hesurrogate.bundle.registry import HEModelRegistry
+
+    registry = HEModelRegistry(settings_registry_root())
+    try:
+        bundle = registry.load_version(task_name, version, verify=verify)
+    except KeyError as error:
+        raise FHEInputError(str(error)) from error
+    if bundle.pipeline.is_compiled:
+        return bundle, {"recompiled": False}
+
+    path = registry.bundle_path(task_name, version)
+    recorded: dict[str, Any] = {}
+    try:
+        document = _json.loads(manifest_path(path).read_text(encoding="utf-8"))
+        api_block = document.get("api") or {}
+        recorded = api_block.get("calibration") or {}
+        configuration = document.get("configuration") or {}
+        recorded = recorded or (configuration.get("fhe") or {}).get("calibration") or {}
+    except (OSError, ValueError):
+        recorded = {}
+
+    candidates = [recorded.get("partition"), "calibration", "train"]
+    errors = []
+    for partition in [name for name in candidates if name]:
+        try:
+            X_cal, _, _, _ = load_task_data(task_name, str(partition))
+        except FHEInputError as error:
+            errors.append(f"{partition}: {error}")
+            continue
+        compiled = bundle.recompile(X_cal)
+        return compiled, {
+            "recompiled": True,
+            "calibration_partition": str(partition),
+            "reason": (
+                "a compiled circuit cannot be pickled, so the recorded quantised model was "
+                "recompiled for these diagnostics; approximately rounded circuits are not "
+                "reproducible across compiles"
+            ),
+        }
+    raise FHEInputError(
+        "cannot attach a circuit to this bundle: no usable calibration partition ("
+        + "; ".join(errors)
+        + ")"
+    )
