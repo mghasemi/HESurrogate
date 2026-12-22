@@ -13,7 +13,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from api.cohort import bh_adjust, compare_many, compare_marginal, schema_comparison
+from api.cohort import (
+    analyze_support,
+    bh_adjust,
+    compare_joint,
+    compare_many,
+    compare_marginal,
+    schema_comparison,
+)
 
 # --- deterministic fixtures ---------------------------------------------------------
 
@@ -625,3 +632,210 @@ def test_compare_many_handles_partial_schema_and_rejects_bad_inputs():
         compare_many({"a": base, "b": [1, 2]})
     with pytest.raises(ValueError):
         compare_many({"a": base, "b": base.copy()}, correction="bogus")
+
+
+# --- Task 4: joint structure and support ---------------------------------------------
+
+
+def test_compare_joint_catches_correlated_shift_marginals_miss():
+    base = _base_frame()
+    left, right = _correlated_shift(base)
+
+    marginal = compare_marginal(left, right, seed=0)
+    assert all(row["flagged"] is False for row in marginal["features"])
+    assert all(
+        row["raw_p"] is not None and row["raw_p"] > 0.5 for row in marginal["features"]
+    )
+
+    joint = compare_joint({"left": left, "right": right}, seed=0, n_permutations=100)
+    assert json.dumps(joint, allow_nan=False)
+    correlation = joint["correlations"][0]
+    assert (correlation["reference"], correlation["current"]) == ("left", "right")
+    assert correlation["features"] == ["a", "b"]
+    assert correlation["reason"] is None
+    assert correlation["frobenius"] > 1.5
+    assert correlation["max_abs_difference"] > 1.5
+    assert correlation["raw_p"] < 0.05
+    assert len(correlation["top_pairs"]) == 1
+    top = correlation["top_pairs"][0]
+    assert {top["left"], top["right"]} == {"a", "b"}
+    assert abs(top["difference"]) > 1.5
+
+    distance = joint["distance"][0]
+    assert distance["reason"] is None
+    assert distance["energy"]["statistic"] > 0.0
+    assert distance["energy"]["raw_p"] < 0.05
+    assert distance["mmd"]["statistic"] > 0.0
+    assert distance["mmd"]["bandwidth"] > 0.0
+    assert distance["mmd"]["raw_p"] < 0.05
+
+    # PERMANOVA is a distance-geometry centroid test and must not claim a pure
+    # dependence shift with identical marginals and identical centroids.
+    permanova = joint["permanova"]
+    assert permanova["reason"] is None
+    assert permanova["distance"] == "euclidean_standardized"
+    assert permanova["raw_p"] > 0.5
+
+    pca = joint["pca"]
+    assert pca["reason"] is None
+    assert pca["features"] == ["a", "b"]
+    assert len(pca["explained_variance_ratio"]) == 2
+    assert sum(pca["explained_variance_ratio"]) == pytest.approx(1.0, abs=1e-6)
+    assert set(pca["scores"]) == {"left", "right"}
+    assert len(pca["scores"]["left"]) == 200
+    assert set(pca["loadings"]) == {"a", "b"}
+
+
+def test_compare_joint_identical_copies_yield_large_p_values_and_deterministic():
+    base = _base_frame(n=100)
+    frames = {"a": base.copy(), "b": base.copy()}
+
+    first = compare_joint(frames, target="y", seed=5, n_permutations=80)
+    second = compare_joint(frames, target="y", seed=5, n_permutations=80)
+    assert json.dumps(first, allow_nan=False)
+    first_without_time = {key: value for key, value in first.items() if key != "provenance"}
+    second_without_time = {key: value for key, value in second.items() if key != "provenance"}
+    assert first_without_time == second_without_time
+
+    correlation = first["correlations"][0]
+    assert correlation["frobenius"] == pytest.approx(0.0, abs=1e-12)
+    assert correlation["raw_p"] > 0.5
+    distance = first["distance"][0]
+    assert distance["energy"]["statistic"] == pytest.approx(0.0, abs=1e-9)
+    assert distance["energy"]["raw_p"] > 0.5
+    assert distance["mmd"]["statistic"] == pytest.approx(0.0, abs=1e-12)
+    assert distance["mmd"]["raw_p"] > 0.5
+    permanova = first["permanova"]
+    assert permanova["reason"] is None
+    assert permanova["n_datasets"] == 2
+    assert permanova["raw_p"] > 0.5
+
+
+def test_compare_joint_permanova_detects_location_shift():
+    base = _base_frame(n=100, seed=2)
+    shifted = _shifted_numeric(base, delta=1.5)
+    far = _shifted_numeric(base, delta=3.0)
+
+    payload = compare_joint(
+        {"a": base, "b": shifted, "c": far}, target="y", seed=0, n_permutations=60
+    )
+    permanova = payload["permanova"]
+    assert permanova["reason"] is None
+    assert permanova["n_datasets"] == 3
+    assert permanova["distance"] == "gower"
+    assert permanova["statistic"] > 1.0
+    assert permanova["raw_p"] < 0.05
+    assert permanova["df_between"] == 2
+    assert len(payload["correlations"]) == 3
+    assert len(payload["distance"]) == 3
+    pairs = {
+        (entry["reference"], entry["current"]): entry for entry in payload["correlations"]
+    }
+    assert set(pairs) == {("a", "b"), ("a", "c"), ("b", "c")}
+
+    numeric_frames = {
+        "a": base[["x1", "x2"]].copy(),
+        "b": shifted[["x1", "x2"]].copy(),
+    }
+    numeric = compare_joint(numeric_frames, n_permutations=30)
+    assert numeric["permanova"]["distance"] == "euclidean_standardized"
+    assert numeric["permanova"]["raw_p"] < 0.05
+
+
+def test_analyze_support_reports_novelty_rates_and_respects_row_cap():
+    base = _base_frame(n=120)
+    shifted = _shifted_numeric(base, delta=2.0)
+
+    payload = analyze_support({"base": base, "shifted": shifted}, target="y", seed=0)
+    assert json.dumps(payload, allow_nan=False)
+    entries = {(entry["source"], entry["target"]): entry for entry in payload["support"]}
+    assert set(entries) == {("base", "shifted"), ("shifted", "base")}
+    forward = entries[("base", "shifted")]
+    assert forward["reason"] is None
+    assert forward["features"] == ["x1", "x2"]
+    assert forward["n_source"] == 120
+    assert forward["n_target"] == 120
+    assert forward["k"] == 5
+    assert forward["outside_rate"] > 0.25
+    assert forward["source_nn_p95"] > 0.0
+    assert forward["target_to_source_quantiles"]["median"] > forward["source_nn_median"]
+    assert forward["target_knn_mean_quantiles"]["median"] > 0.0
+    reverse = entries[("shifted", "base")]
+    assert reverse["outside_rate"] > 0.25
+    assert reverse["target_to_source_quantiles"]["median"] > reverse["source_nn_median"]
+
+    identical_frame = base.head(40)
+    identical = analyze_support(
+        {"a": identical_frame, "b": identical_frame.copy()}, target="y", seed=0
+    )
+    entry = next(e for e in identical["support"] if e["source"] == "a")
+    assert entry["outside_rate"] == pytest.approx(0.0)
+    assert entry["target_to_source_quantiles"]["median"] == pytest.approx(0.0)
+    assert entry["sampled"] is False
+
+    capped = analyze_support(
+        {"base": base, "copy": base.copy()},
+        target="y",
+        seed=0,
+        max_support_rows=40,
+        k=3,
+    )
+    capped_entry = next(
+        e for e in capped["support"] if e["source"] == "base" and e["target"] == "copy"
+    )
+    assert capped_entry["n_source"] == 40
+    assert capped_entry["n_target"] == 40
+    assert capped_entry["k"] == 3
+    assert capped_entry["sampled"] is True
+    assert 0.0 <= capped_entry["outside_rate"] <= 1.0
+
+
+def test_compare_many_includes_joint_and_support_on_request():
+    base = _base_frame(n=80)
+    shifted = _shifted_numeric(base, delta=2.0)
+    frames = {"a": base, "b": shifted}
+
+    plain = compare_many(frames, target="y", seed=0)
+    assert "joint" not in plain and "support" not in plain
+
+    enriched = compare_many(
+        frames,
+        target="y",
+        seed=0,
+        include_joint=True,
+        include_support=True,
+        n_permutations=60,
+    )
+    joint = enriched["joint"]
+    assert joint["correlations"][0]["reason"] is None
+    assert joint["distance"][0]["energy"]["raw_p"] < 0.05
+    assert joint["permanova"]["raw_p"] < 0.05
+    support = enriched["support"]["support"]
+    assert len(support) == 2
+    assert all(entry["reason"] is None for entry in support)
+    assert all(entry["outside_rate"] > 0.2 for entry in support)
+
+
+def test_compare_joint_and_support_validate_inputs():
+    base = _base_frame(n=40)
+    with pytest.raises(ValueError):
+        compare_joint({"only": base})
+    with pytest.raises(ValueError):
+        compare_joint({"a": base, "b": base.copy()}, reference="missing")
+    with pytest.raises(ValueError):
+        compare_joint({"a": base, "b": base.copy()}, n_permutations=0)
+    with pytest.raises(ValueError):
+        analyze_support({"only": base})
+    with pytest.raises(ValueError):
+        analyze_support({"a": base, "b": base.copy()}, k=0)
+    with pytest.raises(ValueError):
+        compare_many({"a": base, "b": base.copy()}, include_joint=True, n_permutations=0)
+
+    categorical_only = {
+        "a": pd.DataFrame({"c": list("xyxyxyxyxy")}),
+        "b": pd.DataFrame({"c": list("xyxyxyxyxy")}),
+    }
+    payload = compare_joint(categorical_only, n_permutations=10)
+    assert payload["correlations"][0]["reason"] == "insufficient_numeric_features"
+    assert payload["distance"][0]["reason"] == "insufficient_numeric_features"
+    assert payload["pca"]["reason"] == "insufficient_numeric_features"

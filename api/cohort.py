@@ -1,22 +1,31 @@
-"""Multi-dataset (cohort) plaintext EDA.
+r"""Multi-dataset (cohort) plaintext EDA.
 
 Everything here runs on the **client side** of the FHE boundary, in plaintext: cohorts
 are development data and every number is descriptive statistics. No function in this
 module imports `concrete` or `torch`; no identifier or raw row crosses the FHE boundary.
 
-Task 1 provides:
+Public layers:
 
 * :func:`bh_adjust` — Benjamini–Hochberg, Holm or no multiple-testing correction for a
   family of $p$-values, preserving missing entries.
-* :func:`schema_comparison` — the data-free structural layer of a cohort comparison:
-  column sets, coarse kinds and dtype mismatches, missingness, duplicate counts, target
-  composition with total variation, and per-feature numeric ranges/deciles (including
-  the share of a dataset outside the declared reference's bracket).
+* :func:`schema_comparison` — the data-free structural layer: column sets, coarse kinds
+  and dtype mismatches, missingness, duplicate counts, target composition with total
+  variation, and per-feature numeric ranges/deciles (including the share of a dataset
+  outside the declared reference's bracket).
 * :func:`compare_marginal` — the per-feature marginal layer: numeric KS, PSI,
   Wasserstein, Cliff's delta and Hodges–Lehmann shift with seeded bootstrap CIs;
   categorical chi-square (Monte Carlo when expected counts are small), Cramér's V,
   total variation, Jensen–Shannon divergence and unseen-category rate; effect-size
   flags and a within-pair multiple-testing correction.
+* :func:`compare_many` — $K$-dataset marginal comparison: per-feature omnibus tests,
+  all unordered pairs, a single family-wide correction over feature×pair tests, a
+  $K \times K$ summary matrix, consolidated feature rows and optional joint/support
+  blocks.
+* :func:`compare_joint` — joint structure: correlation-matrix permutation test,
+  energy distance and RBF-MMD permutation tests, PERMANOVA-style $K$-way test on
+  Euclidean/Gower distances, and joint PCA.
+* :func:`analyze_support` — ordered-pair kNN support/novelty rates from a leave-one-out
+  source radius and target-to-source distance quantiles.
 """
 
 from __future__ import annotations
@@ -32,10 +41,18 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scipy import stats
+from scipy.spatial.distance import cdist, pdist, squareform
 
 from .eda import _cliffs_delta, _psi, _sample
 
-__all__ = ["bh_adjust", "compare_many", "compare_marginal", "schema_comparison"]
+__all__ = [
+    "analyze_support",
+    "bh_adjust",
+    "compare_joint",
+    "compare_many",
+    "compare_marginal",
+    "schema_comparison",
+]
 
 _CORRECTION_METHODS = {"bh", "holm", "none"}
 
@@ -1227,6 +1244,11 @@ def compare_many(
     bootstrap_subsample: int = 400,
     mc_reps: int = 500,
     min_finite: int = 8,
+    include_joint: bool = False,
+    include_support: bool = False,
+    n_permutations: int = 200,
+    kernel_max_rows: int = 300,
+    support_max_rows: int = 500,
 ) -> dict[str, Any]:
     r"""$K$-dataset marginal comparison: omnibus tests, all pairs and a summary matrix.
 
@@ -1280,6 +1302,12 @@ def compare_many(
         mc_reps=mc_reps,
         min_finite=min_finite,
     )
+    if n_permutations < 1:
+        raise ValueError("n_permutations must be at least 1")
+    if kernel_max_rows < 2:
+        raise ValueError("kernel_max_rows must be at least 2")
+    if support_max_rows < 2:
+        raise ValueError("support_max_rows must be at least 2")
     column_names = {
         name: {str(column): column for column in frame.columns}
         for name, frame in validated.items()
@@ -1505,7 +1533,7 @@ def compare_many(
             )
     flags_entries.sort(key=lambda item: (item["column"], item["reference"], item["current"]))
 
-    return {
+    payload = {
         "mode": "plaintext",
         "datasets": names,
         "reference": reference,
@@ -1559,6 +1587,1030 @@ def compare_many(
             "psi_bins": 10,
             "family_size": int(family_size),
             "omnibus_family_size": int(omnibus_family_size),
+            "n_permutations": int(n_permutations),
+            "kernel_max_rows": int(kernel_max_rows),
+            "support_max_rows": int(support_max_rows),
+            "include_joint": bool(include_joint),
+            "include_support": bool(include_support),
+            "mode": "plaintext",
+        },
+    }
+    if include_joint:
+        payload["joint"] = compare_joint(
+            validated,
+            reference=reference,
+            features=explicit_features,
+            target=target_name,
+            ignored=ignored_list,
+            max_rows=max_rows,
+            max_columns=max_columns,
+            seed=seed,
+            n_permutations=n_permutations,
+            kernel_max_rows=kernel_max_rows,
+        )
+    if include_support:
+        payload["support"] = analyze_support(
+            validated,
+            features=explicit_features,
+            target=target_name,
+            ignored=ignored_list,
+            max_rows=max_rows,
+            max_columns=max_columns,
+            max_support_rows=support_max_rows,
+            seed=seed,
+        )
+    return payload
+
+
+# --- joint structure and support (:func:`compare_joint`, :func:`analyze_support`) -----
+
+
+def _is_numeric_series(series: pd.Series) -> bool:
+    return bool(pd.api.types.is_numeric_dtype(series)) and not pd.api.types.is_bool_dtype(series)
+
+
+def _pair_orientations(names: list[str], reference: str) -> list[tuple[str, str]]:
+    """All unordered pairs in declaration order, oriented by the declared baseline."""
+    orientations: list[tuple[str, str]] = []
+    for index, left_name in enumerate(names):
+        for right_name in names[index + 1 :]:
+            pair_reference = reference if reference in (left_name, right_name) else left_name
+            pair_current = right_name if pair_reference == left_name else left_name
+            orientations.append((pair_reference, pair_current))
+    return orientations
+
+
+def _complete_numeric_matrix(
+    frames: Mapping[str, pd.DataFrame],
+    name: str,
+    columns: list[str],
+    column_maps: dict[str, dict[str, str]],
+    *,
+    row_cap: int,
+    seed: int,
+    stream: str,
+) -> tuple[np.ndarray, int, bool]:
+    """Complete-case numeric rows for one dataset, deterministically row-capped."""
+    mapping = column_maps[name]
+    data = (
+        frames[name][[mapping[column] for column in columns]]
+        .apply(pd.to_numeric, errors="coerce")
+        .to_numpy(dtype=float)
+    )
+    mask = np.all(np.isfinite(data), axis=1)
+    dropped = int((~mask).sum())
+    data = data[mask]
+    sampled = False
+    if data.shape[0] > row_cap:
+        rng = _column_rng(seed, stream)
+        indices = np.sort(rng.choice(data.shape[0], row_cap, replace=False))
+        data = data[indices]
+        sampled = True
+    return data, dropped, sampled
+
+
+def _standardize_parts(parts: list[np.ndarray]) -> list[np.ndarray]:
+    stacked = np.vstack(parts)
+    mean = stacked.mean(axis=0)
+    std = stacked.std(axis=0)
+    scale = np.where(std > 0, std, 1.0)
+    return [(part - mean) / scale for part in parts]
+
+
+def _correlation_matrix(data: np.ndarray) -> np.ndarray:
+    with np.errstate(invalid="ignore", divide="ignore"):
+        matrix = np.corrcoef(data, rowvar=False)
+    return np.atleast_2d(matrix)
+
+
+def _correlation_pair(
+    frames: Mapping[str, pd.DataFrame],
+    reference_name: str,
+    current_name: str,
+    features: list[str],
+    column_maps: dict[str, dict[str, str]],
+    *,
+    row_cap: int,
+    seed: int,
+    n_permutations: int,
+    min_rows: int,
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "reference": reference_name,
+        "current": current_name,
+        "features": list(features),
+        "n_reference": 0,
+        "n_current": 0,
+        "rows_dropped": {"reference": 0, "current": 0},
+        "sampled": False,
+        "frobenius": None,
+        "max_abs_difference": None,
+        "top_pairs": [],
+        "raw_p": None,
+        "n_permutations": int(n_permutations),
+        "reason": None,
+    }
+    if len(features) < 2:
+        entry["reason"] = "insufficient_numeric_features"
+        return entry
+    left, dropped_left, sampled_left = _complete_numeric_matrix(
+        frames,
+        reference_name,
+        features,
+        column_maps,
+        row_cap=row_cap,
+        seed=seed,
+        stream=f"joint:{reference_name}:to:{current_name}:reference",
+    )
+    right, dropped_right, sampled_right = _complete_numeric_matrix(
+        frames,
+        current_name,
+        features,
+        column_maps,
+        row_cap=row_cap,
+        seed=seed,
+        stream=f"joint:{reference_name}:to:{current_name}:current",
+    )
+    entry["n_reference"] = int(left.shape[0])
+    entry["n_current"] = int(right.shape[0])
+    entry["rows_dropped"] = {"reference": dropped_left, "current": dropped_right}
+    entry["sampled"] = bool(sampled_left or sampled_right)
+    if left.shape[0] < min_rows or right.shape[0] < min_rows:
+        entry["reason"] = "too_few_rows"
+        return entry
+    valid = [
+        index
+        for index in range(len(features))
+        if np.std(left[:, index]) > 0 and np.std(right[:, index]) > 0
+    ]
+    if len(valid) < 2:
+        entry["reason"] = "insufficient_numeric_features"
+        return entry
+    if len(valid) < len(features):
+        entry["dropped_constant_features"] = [
+            features[index] for index in range(len(features)) if index not in valid
+        ]
+    used = [features[index] for index in valid]
+    left = left[:, valid]
+    right = right[:, valid]
+    entry["features"] = used
+    corr_left = _correlation_matrix(left)
+    corr_right = _correlation_matrix(right)
+    row_indices, column_indices = np.triu_indices(len(used), k=1)
+    difference = corr_left[row_indices, column_indices] - corr_right[row_indices, column_indices]
+    frobenius = float(np.sqrt(np.sum(difference ** 2)))
+    entry["frobenius"] = frobenius
+    entry["max_abs_difference"] = float(np.max(np.abs(difference)))
+    top = [
+        {
+            "left": used[int(row_index)],
+            "right": used[int(column_index)],
+            "reference": float(corr_left[row_index, column_index]),
+            "current": float(corr_right[row_index, column_index]),
+            "difference": float(difference[position]),
+        }
+        for position, (row_index, column_index) in enumerate(
+            zip(row_indices, column_indices, strict=True)
+        )
+    ]
+    top.sort(key=lambda item: (-abs(item["difference"]), item["left"], item["right"]))
+    entry["top_pairs"] = top[:5]
+
+    pooled = np.vstack([left, right])
+    n_left = left.shape[0]
+    n_total = pooled.shape[0]
+    rng = _column_rng(seed, f"joint:{reference_name}:to:{current_name}:correlation")
+    exceed = 0
+    for _ in range(n_permutations):
+        permutation = rng.permutation(n_total)
+        simulated_left = _correlation_matrix(pooled[permutation[:n_left]])
+        simulated_right = _correlation_matrix(pooled[permutation[n_left:]])
+        simulated_difference = (
+            simulated_left[row_indices, column_indices]
+            - simulated_right[row_indices, column_indices]
+        )
+        statistic = float(np.sqrt(np.sum(simulated_difference ** 2)))
+        if np.isfinite(statistic) and statistic >= frobenius - 1e-12:
+            exceed += 1
+    entry["raw_p"] = float((1.0 + exceed) / (n_permutations + 1.0))
+    return entry
+
+
+def _energy_statistic(distances: np.ndarray, left_idx: np.ndarray, right_idx: np.ndarray) -> float:
+    cross = distances[np.ix_(left_idx, right_idx)].mean()
+    within_left = distances[np.ix_(left_idx, left_idx)].mean()
+    within_right = distances[np.ix_(right_idx, right_idx)].mean()
+    return float(2.0 * cross - within_left - within_right)
+
+
+def _mmd_statistic(kernel: np.ndarray, left_idx: np.ndarray, right_idx: np.ndarray) -> float:
+    within_left = kernel[np.ix_(left_idx, left_idx)].mean()
+    within_right = kernel[np.ix_(right_idx, right_idx)].mean()
+    cross = kernel[np.ix_(left_idx, right_idx)].mean()
+    return float(within_left + within_right - 2.0 * cross)
+
+
+def _distance_pair(
+    frames: Mapping[str, pd.DataFrame],
+    reference_name: str,
+    current_name: str,
+    features: list[str],
+    column_maps: dict[str, dict[str, str]],
+    *,
+    row_cap: int,
+    seed: int,
+    n_permutations: int,
+    min_rows: int,
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "reference": reference_name,
+        "current": current_name,
+        "features": list(features),
+        "n_reference": 0,
+        "n_current": 0,
+        "rows_dropped": {"reference": 0, "current": 0},
+        "sampled": False,
+        "energy": {"statistic": None, "raw_p": None},
+        "mmd": {"statistic": None, "bandwidth": None, "raw_p": None},
+        "reason": None,
+    }
+    if not features:
+        entry["reason"] = "insufficient_numeric_features"
+        return entry
+    left, dropped_left, sampled_left = _complete_numeric_matrix(
+        frames,
+        reference_name,
+        features,
+        column_maps,
+        row_cap=row_cap,
+        seed=seed,
+        stream=f"joint:{reference_name}:to:{current_name}:reference",
+    )
+    right, dropped_right, sampled_right = _complete_numeric_matrix(
+        frames,
+        current_name,
+        features,
+        column_maps,
+        row_cap=row_cap,
+        seed=seed,
+        stream=f"joint:{reference_name}:to:{current_name}:current",
+    )
+    entry["n_reference"] = int(left.shape[0])
+    entry["n_current"] = int(right.shape[0])
+    entry["rows_dropped"] = {"reference": dropped_left, "current": dropped_right}
+    entry["sampled"] = bool(sampled_left or sampled_right)
+    if left.shape[0] < min_rows or right.shape[0] < min_rows:
+        entry["reason"] = "too_few_rows"
+        return entry
+    standardized = _standardize_parts([left, right])
+    pooled = np.vstack(standardized)
+    n_left = standardized[0].shape[0]
+    n_total = pooled.shape[0]
+    distances = squareform(pdist(pooled, metric="euclidean"))
+    left_idx = np.arange(n_left)
+    right_idx = np.arange(n_left, n_total)
+    observed_energy = _energy_statistic(distances, left_idx, right_idx)
+    rng_energy = _column_rng(seed, f"joint:{reference_name}:to:{current_name}:energy")
+    exceed = 0
+    for _ in range(n_permutations):
+        permutation = rng_energy.permutation(n_total)
+        simulated = _energy_statistic(
+            distances, permutation[:n_left], permutation[n_left:]
+        )
+        if simulated >= observed_energy - 1e-12:
+            exceed += 1
+    energy_p = float((1.0 + exceed) / (n_permutations + 1.0))
+
+    upper = distances[np.triu_indices(n_total, k=1)]
+    positive = upper[upper > 0]
+    bandwidth = float(np.median(positive)) if positive.size else 1.0
+    if not np.isfinite(bandwidth) or bandwidth <= 0:
+        bandwidth = 1.0
+    kernel = np.exp(-(distances ** 2) / (2.0 * bandwidth ** 2))
+    observed_mmd = max(0.0, _mmd_statistic(kernel, left_idx, right_idx))
+    rng_mmd = _column_rng(seed, f"joint:{reference_name}:to:{current_name}:mmd")
+    exceed = 0
+    for _ in range(n_permutations):
+        permutation = rng_mmd.permutation(n_total)
+        simulated = _mmd_statistic(kernel, permutation[:n_left], permutation[n_left:])
+        if simulated >= observed_mmd - 1e-12:
+            exceed += 1
+    mmd_p = float((1.0 + exceed) / (n_permutations + 1.0))
+    entry["energy"] = {"statistic": float(observed_energy), "raw_p": energy_p}
+    entry["mmd"] = {"statistic": float(observed_mmd), "bandwidth": bandwidth, "raw_p": mmd_p}
+    return entry
+
+
+def _permanova_base_row() -> dict[str, Any]:
+    return {
+        "test": "permanova",
+        "distance": None,
+        "features": [],
+        "numeric_features": [],
+        "categorical_features": [],
+        "excluded_features": {},
+        "statistic": None,
+        "raw_p": None,
+        "df_between": None,
+        "df_within": None,
+        "n_total": 0,
+        "n_datasets": 0,
+        "per_dataset": {},
+        "excluded_datasets": {},
+        "rows_dropped": {},
+        "sampled": False,
+        "n_permutations": 0,
+        "reason": None,
+    }
+
+
+def _permanova(
+    frames: Mapping[str, pd.DataFrame],
+    names: list[str],
+    features: list[str],
+    column_maps: dict[str, dict[str, str]],
+    *,
+    row_cap: int,
+    seed: int,
+    n_permutations: int,
+    min_rows: int,
+) -> dict[str, Any]:
+    row = _permanova_base_row()
+    row["n_permutations"] = int(n_permutations)
+    numeric_features: list[str] = []
+    categorical_features: list[str] = []
+    excluded_features: dict[str, str] = {}
+    for column in features:
+        kinds = {
+            _column_kind(frames[name][column_maps[name][column]]) for name in names
+        }
+        if kinds == {"numeric"}:
+            numeric_features.append(column)
+        elif "numeric" not in kinds:
+            categorical_features.append(column)
+        else:
+            excluded_features[column] = "type_mismatch"
+    used_features = sorted(numeric_features + categorical_features)
+    row.update(
+        {
+            "features": used_features,
+            "numeric_features": numeric_features,
+            "categorical_features": categorical_features,
+            "excluded_features": excluded_features,
+        }
+    )
+    if not used_features:
+        row["reason"] = "insufficient_features"
+        return row
+
+    parts: dict[str, tuple[np.ndarray, np.ndarray | None]] = {}
+    rows_per_name: dict[str, int] = {}
+    dropped_per_name: dict[str, int] = {}
+    sampled_any = False
+    for name in names:
+        frame = frames[name]
+        mapping = column_maps[name]
+        n_rows = len(frame)
+        if numeric_features:
+            numeric_matrix = (
+                frame[[mapping[column] for column in numeric_features]]
+                .apply(pd.to_numeric, errors="coerce")
+                .to_numpy(dtype=float)
+            )
+            mask = np.all(np.isfinite(numeric_matrix), axis=1)
+        else:
+            numeric_matrix = np.empty((n_rows, 0), dtype=float)
+            mask = np.ones(n_rows, dtype=bool)
+        selected = np.flatnonzero(mask)
+        dropped_per_name[name] = int(n_rows - selected.size)
+        if selected.size > row_cap:
+            rng = _column_rng(seed, f"joint:permanova:{name}:rows")
+            selected = np.sort(rng.choice(selected, row_cap, replace=False))
+            sampled_any = True
+        rows_per_name[name] = int(selected.size)
+        categorical_matrix = None
+        if categorical_features:
+            categorical_matrix = (
+                frame[[mapping[column] for column in categorical_features]]
+                .astype("string")
+                .fillna("<missing>")
+                .iloc[selected]
+                .to_numpy(dtype=str)
+            )
+        parts[name] = (numeric_matrix[selected], categorical_matrix)
+
+    row.update(
+        {
+            "per_dataset": {name: int(rows_per_name[name]) for name in names},
+            "rows_dropped": dropped_per_name,
+            "sampled": bool(sampled_any),
+        }
+    )
+    included = [name for name in names if rows_per_name[name] >= min_rows]
+    excluded_datasets = {
+        name: "too_few_rows" for name in names if name not in included
+    }
+    row["excluded_datasets"] = excluded_datasets
+    row["n_datasets"] = len(included)
+    if len(included) < 2:
+        row["reason"] = "too_few_rows"
+        return row
+
+    total_rows = sum(rows_per_name[name] for name in included)
+    row["n_total"] = int(total_rows)
+    if numeric_features and not categorical_features:
+        stacked = np.vstack([parts[name][0] for name in included])
+        mean = stacked.mean(axis=0)
+        std = stacked.std(axis=0)
+        scale = np.where(std > 0, std, 1.0)
+        standardized = np.vstack([(parts[name][0] - mean) / scale for name in included])
+        squared = squareform(pdist(standardized, metric="sqeuclidean"))
+        distance_mode = "euclidean_standardized"
+    else:
+        numeric_stack = (
+            np.vstack([parts[name][0] for name in included]) if numeric_features else None
+        )
+        distance_total = np.zeros((total_rows, total_rows), dtype=float)
+        feature_count = 0
+        if numeric_features and numeric_stack is not None:
+            for feature_index in range(numeric_stack.shape[1]):
+                values = numeric_stack[:, feature_index]
+                value_range = float(values.max() - values.min())
+                if value_range > 0:
+                    normalized = (values - values.min()) / value_range
+                    distance_total += np.abs(normalized[:, None] - normalized[None, :])
+                    feature_count += 1
+        if categorical_features:
+            categorical_stack = np.vstack([parts[name][1] for name in included])
+            for feature_index in range(categorical_stack.shape[1]):
+                _, codes = np.unique(
+                    categorical_stack[:, feature_index], return_inverse=True
+                )
+                distance_total += (codes[:, None] != codes[None, :]).astype(float)
+                feature_count += 1
+        if feature_count == 0:
+            row["reason"] = "no_varying_features"
+            return row
+        distance_matrix = distance_total / float(feature_count)
+        squared = distance_matrix ** 2
+        distance_mode = "gower"
+    row["distance"] = distance_mode
+
+    group_sizes = [rows_per_name[name] for name in included]
+    group_indices = []
+    start = 0
+    for size in group_sizes:
+        group_indices.append(np.arange(start, start + size))
+        start += size
+    labels = np.concatenate(
+        [
+            np.full(size, group_index, dtype=int)
+            for group_index, size in enumerate(group_sizes)
+        ]
+    )
+    total_ss = float(squared.sum() / (2.0 * total_rows))
+
+    def within_ss(indices_list: list[np.ndarray]) -> float:
+        return sum(
+            float(squared[np.ix_(idx, idx)].sum() / (2.0 * len(idx)))
+            for idx in indices_list
+        )
+
+    within = within_ss(group_indices)
+    between = max(0.0, total_ss - within)
+    df_between = len(included) - 1
+    df_within = total_rows - len(included)
+    row["df_between"] = int(df_between)
+    row["df_within"] = int(df_within)
+    if within <= 0.0 or df_between <= 0 or df_within <= 0:
+        row["reason"] = "zero_within_ss"
+        return row
+    statistic = float((between / df_between) / (within / df_within))
+    row["statistic"] = statistic
+    rng = _column_rng(seed, "joint:permanova")
+    exceed = 0
+    for _ in range(n_permutations):
+        permuted = rng.permutation(labels)
+        simulated_groups = [
+            np.flatnonzero(permuted == group_index)
+            for group_index in range(len(included))
+        ]
+        simulated_within = within_ss(simulated_groups)
+        if simulated_within <= 0.0:
+            simulated_statistic = 0.0
+        else:
+            simulated_between = max(0.0, total_ss - simulated_within)
+            simulated_statistic = (simulated_between / df_between) / (
+                simulated_within / df_within
+            )
+        if simulated_statistic >= statistic - 1e-12:
+            exceed += 1
+    row["raw_p"] = float((1.0 + exceed) / (n_permutations + 1.0))
+    return row
+
+
+def _joint_pca(
+    frames: Mapping[str, pd.DataFrame],
+    names: list[str],
+    columns: list[str],
+    column_maps: dict[str, dict[str, str]],
+    *,
+    row_cap: int,
+    seed: int,
+) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "test": "pca",
+        "features": list(columns),
+        "n_components": 0,
+        "explained_variance_ratio": [],
+        "loadings": {},
+        "scores": {},
+        "n_per_dataset": {},
+        "rows_dropped": {},
+        "sampled": False,
+        "reason": None,
+    }
+    if not columns:
+        row["reason"] = "insufficient_numeric_features"
+        return row
+    prepared: dict[str, np.ndarray] = {}
+    dropped_per_name: dict[str, int] = {}
+    sampled_any = False
+    for name in names:
+        matrix, dropped, sampled = _complete_numeric_matrix(
+            frames,
+            name,
+            columns,
+            column_maps,
+            row_cap=row_cap,
+            seed=seed,
+            stream=f"joint:pca:{name}",
+        )
+        dropped_per_name[name] = dropped
+        sampled_any = sampled_any or sampled
+        if matrix.shape[0] > 0:
+            prepared[name] = matrix
+    row["rows_dropped"] = dropped_per_name
+    row["sampled"] = bool(sampled_any)
+    included = [name for name in names if name in prepared]
+    row["n_per_dataset"] = {name: int(prepared[name].shape[0]) for name in included}
+    if len(included) < 2 or sum(prepared[name].shape[0] for name in included) < 2:
+        row["reason"] = "too_few_rows"
+        return row
+    stacked = np.vstack([prepared[name] for name in included])
+    mean = stacked.mean(axis=0)
+    std = stacked.std(axis=0)
+    varying = [index for index in range(len(columns)) if std[index] > 0]
+    if not varying:
+        row["reason"] = "no_varying_features"
+        return row
+    standardized = (stacked[:, varying] - mean[varying]) / std[varying]
+    n_total, p_used = standardized.shape
+    left_vectors, singular_values, right_vectors = np.linalg.svd(
+        standardized, full_matrices=False
+    )
+    n_components = int(min(2, p_used, n_total))
+    for component in range(n_components):
+        loading_row = right_vectors[component]
+        pivot = int(np.argmax(np.abs(loading_row)))
+        if loading_row[pivot] < 0:
+            right_vectors[component] = -loading_row
+            left_vectors[:, component] = -left_vectors[:, component]
+    variance = (singular_values ** 2) / max(n_total - 1, 1)
+    total_variance = float(variance.sum())
+    ratios = (
+        [float(variance[component] / total_variance) for component in range(n_components)]
+        if total_variance > 0
+        else [0.0] * n_components
+    )
+    score_matrix = left_vectors[:, :n_components] * singular_values[:n_components]
+    scores_by_dataset: dict[str, list[list[float]]] = {}
+    start = 0
+    for name in included:
+        size = prepared[name].shape[0]
+        chunk = score_matrix[start : start + size]
+        scores_by_dataset[name] = [
+            [float(value) for value in score_row] for score_row in chunk
+        ]
+        start += size
+    loadings: dict[str, list[float]] = {}
+    for position, feature_index in enumerate(varying):
+        feature = columns[feature_index]
+        loadings[feature] = [
+            float(right_vectors[component, position]) for component in range(n_components)
+        ]
+    for feature in columns:
+        loadings.setdefault(feature, [0.0] * n_components)
+    row.update(
+        {
+            "n_components": n_components,
+            "explained_variance_ratio": ratios,
+            "loadings": {feature: loadings[feature] for feature in columns},
+            "scores": scores_by_dataset,
+        }
+    )
+    return row
+
+
+def compare_joint(
+    frames: Mapping[str, pd.DataFrame],
+    *,
+    reference: str | None = None,
+    features: Iterable[str] | None = None,
+    target: str | None = None,
+    ignored: Iterable[str] = (),
+    max_rows: int | None = 5000,
+    max_columns: int = 20,
+    seed: int = 0,
+    n_permutations: int = 200,
+    kernel_max_rows: int = 300,
+    min_rows: int = 8,
+) -> dict[str, Any]:
+    r"""Joint-structure comparison across $K \ge 2$ datasets.
+
+    Four blocks, all on complete-case numeric rows unless noted:
+
+    * ``correlations`` — per unordered pair, the Frobenius norm of the difference
+      between Pearson correlation matrices on common numeric features, the largest
+      absolute entry difference with the top diverging feature pairs, and a seeded
+      permutation $p$-value (row-label exchangeability).
+    * ``distance`` — per unordered pair, two-sample energy distance and biased RBF
+      MMD$^2$ with median-heuristic bandwidth, each with a seeded permutation p-value
+      on pooled standardized features.
+    * ``permanova`` — one $K$-way PERMANOVA-style pseudo-$F$ on Euclidean distances
+      (all-numeric common features, z-scored) or Gower distances (mixed common
+      features), with a seeded label-permutation p-value. It tests distance-geometry
+      centroid differences and is **not** a pure covariance test.
+    * ``pca`` — joint PCA loadings/scores (up to two components) with a fixed sign
+      convention and pooled standardization.
+
+    Everything is bounded by ``kernel_max_rows`` per dataset (further capped by
+    ``max_rows``), ``max_columns`` features and ``n_permutations``, and that
+    configuration is recorded in ``provenance``. Joint permutation p-values are
+    reported raw (uncorrected; the marginal family correction is a separate family).
+
+    Runs client-side in plaintext; the payload describes data, not circuits.
+    """
+    validated = _validate_frames(frames)
+    names = list(validated)
+    if len(names) < 2:
+        raise ValueError("compare_joint requires at least two datasets")
+    if reference is None:
+        reference = names[0]
+    if reference not in validated:
+        raise ValueError(f"reference {reference!r} is not one of the datasets {names}")
+    if max_rows is not None and max_rows <= 0:
+        raise ValueError("max_rows must be positive or None")
+    if max_columns <= 0:
+        raise ValueError("max_columns must be positive")
+    if n_permutations < 1:
+        raise ValueError("n_permutations must be at least 1")
+    if kernel_max_rows < 2:
+        raise ValueError("kernel_max_rows must be at least 2")
+    if min_rows < 2:
+        raise ValueError("min_rows must be at least 2")
+    row_cap = kernel_max_rows if max_rows is None else min(kernel_max_rows, max_rows)
+    column_maps = {
+        name: {str(column): column for column in frame.columns}
+        for name, frame in validated.items()
+    }
+    ignored_names = {str(column) for column in ignored}
+    target_column = None if target is None else str(target)
+    if target_column is not None and not any(
+        target_column in maps for maps in column_maps.values()
+    ):
+        raise ValueError(f"target column {target!r} is not present in any dataset")
+    explicit_features = None if features is None else [str(column) for column in features]
+    if explicit_features is not None:
+        common_candidates = sorted(dict.fromkeys(explicit_features))
+    else:
+        common_set = set(column_maps[names[0]])
+        for name in names[1:]:
+            common_set &= set(column_maps[name])
+        common_candidates = sorted(common_set)
+    common_features = [
+        column
+        for column in common_candidates
+        if column != target_column
+        and column not in ignored_names
+        and all(column in column_maps[name] for name in names)
+    ]
+    common_truncated = len(common_features) > max_columns
+    common_features = common_features[:max_columns]
+    common_numeric = [
+        column
+        for column in common_features
+        if all(
+            _is_numeric_series(validated[name][column_maps[name][column]]) for name in names
+        )
+    ]
+
+    correlations: list[dict[str, Any]] = []
+    distance_tests: list[dict[str, Any]] = []
+    pair_truncated = False
+    for pair_reference, pair_current in _pair_orientations(names, reference):
+        if explicit_features is not None:
+            pair_candidates = sorted(dict.fromkeys(explicit_features))
+        else:
+            pair_candidates = sorted(
+                set(column_maps[pair_reference]) & set(column_maps[pair_current])
+            )
+        pair_numeric = [
+            column
+            for column in pair_candidates
+            if column != target_column
+            and column not in ignored_names
+            and column in column_maps[pair_reference]
+            and column in column_maps[pair_current]
+            and _is_numeric_series(
+                validated[pair_reference][column_maps[pair_reference][column]]
+            )
+            and _is_numeric_series(
+                validated[pair_current][column_maps[pair_current][column]]
+            )
+        ]
+        if len(pair_numeric) > max_columns:
+            pair_truncated = True
+            pair_numeric = pair_numeric[:max_columns]
+        correlations.append(
+            _correlation_pair(
+                validated,
+                pair_reference,
+                pair_current,
+                pair_numeric,
+                column_maps,
+                row_cap=row_cap,
+                seed=seed,
+                n_permutations=n_permutations,
+                min_rows=min_rows,
+            )
+        )
+        distance_tests.append(
+            _distance_pair(
+                validated,
+                pair_reference,
+                pair_current,
+                pair_numeric,
+                column_maps,
+                row_cap=row_cap,
+                seed=seed,
+                n_permutations=n_permutations,
+                min_rows=min_rows,
+            )
+        )
+
+    permanova = _permanova(
+        validated,
+        names,
+        common_features,
+        column_maps,
+        row_cap=row_cap,
+        seed=seed,
+        n_permutations=n_permutations,
+        min_rows=min_rows,
+    )
+    pca = _joint_pca(
+        validated,
+        names,
+        common_numeric,
+        column_maps,
+        row_cap=row_cap,
+        seed=seed,
+    )
+    features_truncated = bool(common_truncated or pair_truncated)
+
+    return {
+        "mode": "plaintext",
+        "datasets": names,
+        "reference": reference,
+        "target": target_column,
+        "features": {
+            "common_all": common_features,
+            "common_numeric": common_numeric,
+            "truncated": features_truncated,
+        },
+        "correlations": correlations,
+        "distance": distance_tests,
+        "permanova": permanova,
+        "pca": pca,
+        "scope": (
+            "complete-case numeric rows; pair tests on common numeric features; "
+            "PERMANOVA on common features (Euclidean standardized or Gower); "
+            "row cap min(max_rows, kernel_max_rows) per dataset; permutation p-values uncorrected"
+        ),
+        "caveats": [
+            "Permutation p-values assume row exchangeability under the null; a "
+            "non-significant result is not evidence of equal joint distributions.",
+            "PERMANOVA tests distance-geometry centroid differences and can react to "
+            "dispersion; it is not a pure covariance-equality test — use the "
+            "correlation or energy/MMD blocks for dependence shifts.",
+            "Energy distance and MMD are two statistics for the same two-sample "
+            "question; their p-values are correlated and are reported raw.",
+            "Joint pairwise p-values are uncorrected (separate from the marginal "
+            "feature x pair family).",
+        ],
+        "provenance": {
+            "generated_at": _now(),
+            "seed": int(seed),
+            "n_permutations": int(n_permutations),
+            "max_rows": max_rows,
+            "max_columns": int(max_columns),
+            "kernel_max_rows": int(kernel_max_rows),
+            "row_cap": int(row_cap),
+            "min_rows": int(min_rows),
+            "features_truncated": bool(features_truncated),
+            "mode": "plaintext",
+        },
+    }
+
+
+def _quantiles(values: np.ndarray) -> dict[str, float]:
+    return {
+        "median": float(np.median(values)),
+        "p90": float(np.quantile(values, 0.90)),
+        "p95": float(np.quantile(values, 0.95)),
+        "max": float(np.max(values)),
+    }
+
+
+def analyze_support(
+    frames: Mapping[str, pd.DataFrame],
+    *,
+    features: Iterable[str] | None = None,
+    target: str | None = None,
+    ignored: Iterable[str] = (),
+    max_rows: int | None = 5000,
+    max_columns: int = 50,
+    max_support_rows: int = 500,
+    k: int = 5,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """kNN support/novelty for every ordered pair of datasets.
+
+    For each ordered pair (source, target), on common numeric features standardized
+    with pooled mean/SD: the source leave-one-out nearest-neighbour distance
+    distribution defines the support radius (its 95th percentile); the entry reports
+    the fraction of target rows whose nearest source neighbour exceeds that radius,
+    quantiles of target-to-source nearest distances, and quantiles of the mean
+    distance to the ``k`` nearest source rows.
+
+    Rows are complete-case per pair, deterministically row-capped at
+    min(max_rows, max_support_rows) per dataset; the cap and seed are recorded in
+    ``provenance``. Client-side, plaintext; describes feature-space support only.
+    """
+    validated = _validate_frames(frames)
+    names = list(validated)
+    if len(names) < 2:
+        raise ValueError("analyze_support requires at least two datasets")
+    if max_rows is not None and max_rows <= 0:
+        raise ValueError("max_rows must be positive or None")
+    if max_columns <= 0:
+        raise ValueError("max_columns must be positive")
+    if max_support_rows < 2:
+        raise ValueError("max_support_rows must be at least 2")
+    if k < 1:
+        raise ValueError("k must be at least 1")
+    row_cap = max_support_rows if max_rows is None else min(max_support_rows, max_rows)
+    column_maps = {
+        name: {str(column): column for column in frame.columns}
+        for name, frame in validated.items()
+    }
+    ignored_names = {str(column) for column in ignored}
+    target_column = None if target is None else str(target)
+    if target_column is not None and not any(
+        target_column in maps for maps in column_maps.values()
+    ):
+        raise ValueError(f"target column {target!r} is not present in any dataset")
+    explicit_features = None if features is None else [str(column) for column in features]
+
+    entries: list[dict[str, Any]] = []
+    truncated = False
+    for source_name in names:
+        for target_name in names:
+            if target_name == source_name:
+                continue
+            if explicit_features is not None:
+                candidates = sorted(dict.fromkeys(explicit_features))
+            else:
+                candidates = sorted(
+                    set(column_maps[source_name]) & set(column_maps[target_name])
+                )
+            pair_features = [
+                column
+                for column in candidates
+                if column != target_column
+                and column not in ignored_names
+                and column in column_maps[source_name]
+                and column in column_maps[target_name]
+                and _is_numeric_series(
+                    validated[source_name][column_maps[source_name][column]]
+                )
+                and _is_numeric_series(
+                    validated[target_name][column_maps[target_name][column]]
+                )
+            ]
+            if len(pair_features) > max_columns:
+                truncated = True
+                pair_features = pair_features[:max_columns]
+            entry: dict[str, Any] = {
+                "source": source_name,
+                "target": target_name,
+                "features": pair_features,
+                "n_source": 0,
+                "n_target": 0,
+                "rows_dropped": {"source": 0, "target": 0},
+                "sampled": False,
+                "k": None,
+                "outside_rate": None,
+                "source_nn_p95": None,
+                "source_nn_median": None,
+                "target_to_source_quantiles": None,
+                "target_knn_mean_quantiles": None,
+                "reason": None,
+            }
+            if not pair_features:
+                entry["reason"] = "insufficient_numeric_features"
+                entries.append(entry)
+                continue
+            source_matrix, dropped_source, sampled_source = _complete_numeric_matrix(
+                validated,
+                source_name,
+                pair_features,
+                column_maps,
+                row_cap=row_cap,
+                seed=seed,
+                stream=f"support:{source_name}:to:{target_name}:source",
+            )
+            target_matrix, dropped_target, sampled_target = _complete_numeric_matrix(
+                validated,
+                target_name,
+                pair_features,
+                column_maps,
+                row_cap=row_cap,
+                seed=seed,
+                stream=f"support:{source_name}:to:{target_name}:target",
+            )
+            entry["n_source"] = int(source_matrix.shape[0])
+            entry["n_target"] = int(target_matrix.shape[0])
+            entry["rows_dropped"] = {
+                "source": dropped_source,
+                "target": dropped_target,
+            }
+            entry["sampled"] = bool(sampled_source or sampled_target)
+            if source_matrix.shape[0] < 2 or target_matrix.shape[0] < 1:
+                entry["reason"] = "too_few_rows"
+                entries.append(entry)
+                continue
+            standardized = _standardize_parts([source_matrix, target_matrix])
+            source_z, target_z = standardized
+            k_effective = int(min(k, source_z.shape[0]))
+            source_distances = squareform(pdist(source_z, metric="euclidean"))
+            np.fill_diagonal(source_distances, np.inf)
+            source_self = np.min(source_distances, axis=1)
+            source_nn_p95 = float(np.quantile(source_self, 0.95))
+            source_nn_median = float(np.median(source_self))
+            target_distances = cdist(target_z, source_z, metric="euclidean")
+            sorted_target = np.sort(target_distances, axis=1)
+            nearest = sorted_target[:, 0]
+            knn_mean = sorted_target[:, :k_effective].mean(axis=1)
+            entry.update(
+                {
+                    "k": k_effective,
+                    "outside_rate": float(np.mean(nearest > source_nn_p95)),
+                    "source_nn_p95": source_nn_p95,
+                    "source_nn_median": source_nn_median,
+                    "target_to_source_quantiles": _quantiles(nearest),
+                    "target_knn_mean_quantiles": _quantiles(knn_mean),
+                    "reason": None,
+                }
+            )
+            entries.append(entry)
+
+    return {
+        "mode": "plaintext",
+        "datasets": names,
+        "k": int(k),
+        "support": entries,
+        "scope": (
+            "complete-case numeric rows per ordered pair; pooled standardization; "
+            "left-one-out source radius at the 95th percentile; nearest-neighbour "
+            "support only (no label or target information)"
+        ),
+        "caveats": [
+            "The outside rate is a descriptive support-overlap measure, not a test; "
+            "it is sensitive to feature scaling, the row cap and the chosen percentile.",
+            "Rows with any missing numeric feature are dropped per pair, so support "
+            "rates describe the complete-case subset only.",
+        ],
+        "provenance": {
+            "generated_at": _now(),
+            "seed": int(seed),
+            "max_rows": max_rows,
+            "max_columns": int(max_columns),
+            "max_support_rows": int(max_support_rows),
+            "row_cap": int(row_cap),
+            "k": int(k),
+            "features_truncated": bool(truncated),
             "mode": "plaintext",
         },
     }
