@@ -221,6 +221,17 @@ function UploadCard({
 
 function CalibrationIndicator({ partitions }: { partitions: PartitionInfo[] }) {
   const calibration = partitions.find((entry) => entry.name === "calibration");
+  const statusBadge = <Badge tone="ok">registered</Badge>;
+  const coverageBadge = calibration ? (
+    calibration.rows >= MIN_CALIBRATION_ROWS ? (
+      <Badge tone="ok">≥ {MIN_CALIBRATION_ROWS} rows</Badge>
+    ) : (
+      <Badge tone="warn">under {MIN_CALIBRATION_ROWS} rows — bounds are guesswork</Badge>
+    )
+  ) : null;
+  const fingerprint = calibration ? (
+    <span className="mono-cell">{partitionHash(calibration)}</span>
+  ) : null;
   return (
     <Card
       title="Calibration partition"
@@ -229,18 +240,11 @@ function CalibrationIndicator({ partitions }: { partitions: PartitionInfo[] }) {
       {calibration ? (
         <KeyValues
           rows={[
-            ["Status", <Badge tone="ok">registered</Badge>],
+            ["Status", statusBadge],
             ["Rows", fmtNum(calibration.rows)],
-            [
-              "Coverage",
-              calibration.rows >= MIN_CALIBRATION_ROWS ? (
-                <Badge tone="ok">≥ {MIN_CALIBRATION_ROWS} rows</Badge>
-              ) : (
-                <Badge tone="warn">under {MIN_CALIBRATION_ROWS} rows — bounds are guesswork</Badge>
-              ),
-            ],
+            ["Coverage", coverageBadge],
             ["Columns", String(calibration.columns?.length ?? "—")],
-            ["Fingerprint", <span className="mono-cell">{partitionHash(calibration)}</span>],
+            ["Fingerprint", fingerprint],
           ]}
         />
       ) : (
@@ -602,7 +606,7 @@ export default function Datasets() {
     enabled: !!task,
     retry: false,
   });
-  const partitions = describeQ.data?.partitions ?? [];
+  const partitions = useMemo(() => describeQ.data?.partitions ?? [], [describeQ.data?.partitions]);
   const config = describeQ.data?.config;
   const [selected, setSelected] = useState<string>("");
 
