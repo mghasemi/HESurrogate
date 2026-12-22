@@ -56,8 +56,11 @@ from .config import _flag, settings
 from .experiments import ExperimentStore
 from .jobs import job_manager
 from .routers import auth as auth_router
+from .routers import bundles as bundles_router
+from .routers import compilation as compilation_router
 from .routers import datasets as datasets_router
 from .routers import design as design_router
+from .routers import experiments as experiments_router
 from .routers import health as health_router
 from .routers import jobs as jobs_router
 from .routers import legacy
@@ -441,6 +444,9 @@ def create_app(
     app.include_router(auth_router.router)
     app.include_router(datasets_router.router)
     app.include_router(design_router.router)
+    app.include_router(experiments_router.router)
+    app.include_router(compilation_router.router)
+    app.include_router(bundles_router.router)
     app.include_router(jobs_router.router)
     app.include_router(legacy.router)
 

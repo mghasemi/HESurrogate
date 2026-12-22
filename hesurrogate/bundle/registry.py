@@ -89,8 +89,25 @@ class HEModelRegistry(ModelRegistry):
         return dict(task.get("versions") or {})
 
     # ----------------------------------------------------------------- register
-    def register(self, bundle: HEModelBundle) -> str:
-        """Persist a bundle directory and record it as a candidate version."""
+    def register(
+        self,
+        bundle: HEModelBundle,
+        *,
+        overwrite: bool = False,
+        rust_export: bool = False,
+    ) -> str:
+        """Persist a bundle directory and record it as a candidate version.
+
+        Args:
+            bundle: A fitted, compiled :class:`HEModelBundle`.
+            overwrite: Replace an existing directory at the version path. The write itself is
+                always atomic; the decision to replace is the caller's, and a compile endpoint
+                that re-uses a version name should pass ``True`` only deliberately.
+            rust_export: Also write the ``concrete-macro`` Rust crate next to ``server.zip``.
+
+        Returns:
+            The version id the bundle was stored under.
+        """
         if not isinstance(bundle, HEModelBundle):
             raise TypeError("bundle must be an HEModelBundle")
         task_name = bundle.task_name or bundle.estimator_name
@@ -100,7 +117,7 @@ class HEModelRegistry(ModelRegistry):
         bundle.created_at = bundle.created_at or datetime.now(timezone.utc).isoformat()
 
         path = self.bundle_path(task_name, version)
-        bundle.save(path)
+        bundle.save(path, overwrite=overwrite, rust_export=rust_export)
         verdict = verify_he_bundle(path)
         target = verdict.get("target") or bundle.provenance().get("target")
 
