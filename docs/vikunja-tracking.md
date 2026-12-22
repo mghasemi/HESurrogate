@@ -161,3 +161,57 @@ described in `docs/api-design.md`; its measured snapshot is `benchmarks/api_flow
 
 Same rule as above: ids are global, so check `project_id == 43` before writing, and never use
 the per-project `#index`.
+
+## The Web UI plan (`hesurrogate_web_ui_implementation_plan.md`)
+
+The React/Vite control-plane frontend is a **third** plan and a **third** Vikunja
+project. The plan file lives outside the repo (`~/Downloads/`); the existing
+`webui/index.html` is the Phase-6 static dashboard this plan replaces.
+
+| Field | Value |
+| :--- | :--- |
+| Project | **HESurrogate Web UI — React/Vite Control-Plane Frontend (P0–P8)** |
+| Project id | **44** |
+| Tasks | 35 (9 phase parents + 26 subtasks) |
+| State | all created open (2026-12-21) |
+
+| Plan item | Global task id |
+| :--- | ---: |
+| `P0` | 1091 |
+| `P0.1` | 1092 |
+| `P0.2` | 1093 |
+| `P0.3` | 1094 |
+| `P1` | 1095 |
+| `P1.1` | 1096 |
+| `P1.2` | 1097 |
+| `P1.3` | 1098 |
+| `P1.4` | 1099 |
+| `P2` | 1100 |
+| `P2.1` | 1101 |
+| `P2.2` | 1102 |
+| `P2.3` | 1103 |
+| `P3` | 1104 |
+| `P3.1` | 1105 |
+| `P3.2` | 1106 |
+| `P3.3` | 1107 |
+| `P4` | 1108 |
+| `P4.1` | 1109 |
+| `P4.2` | 1110 |
+| `P5` | 1111 |
+| `P5.1` | 1112 |
+| `P5.2` | 1113 |
+| `P6` | 1114 |
+| `P6.1` | 1115 |
+| `P6.2` | 1116 |
+| `P7` | 1117 |
+| `P7.1` | 1118 |
+| `P7.2` | 1119 |
+| `P7.3` | 1120 |
+| `P7.4` | 1121 |
+| `P8` | 1122 |
+| `P8.1` | 1123 |
+| `P8.2` | 1124 |
+| `P8.3` | 1125 |
+
+Same rule as above: ids are global, so check `project_id == 44` before writing, and never use
+the per-project `#index`.
