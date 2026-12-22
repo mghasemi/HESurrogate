@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from api.cohort import bh_adjust, schema_comparison
+from api.cohort import bh_adjust, compare_marginal, schema_comparison
 
 # --- deterministic fixtures ---------------------------------------------------------
 
@@ -267,3 +267,176 @@ def test_schema_comparison_is_deterministic_and_json_safe():
     assert json.dumps(first, sort_keys=True, allow_nan=False) == json.dumps(
         second, sort_keys=True, allow_nan=False
     )
+
+
+# --- Task 2: marginal comparison -----------------------------------------------------
+
+
+def test_compare_marginal_numeric_shift_is_detected_with_effect_sizes():
+    train = _base_frame()
+    test = _shifted_numeric(train, delta=2.0)
+
+    payload = compare_marginal(train, test, target="y", seed=0)
+    assert payload["mode"] == "plaintext"
+    assert payload["correction"] == "bh"
+    assert payload["family_size"] == 3  # x1, x2 numeric; cat categorical; y excluded
+
+    rows = {row["column"]: row for row in payload["features"]}
+    assert set(rows) == {"x1", "x2", "cat"}
+
+    shifted = rows["x1"]
+    assert shifted["kind"] == "numeric"
+    assert shifted["reason"] is None
+    assert shifted["n_reference"] == 200
+    assert shifted["n_current"] == 200
+    assert shifted["ks_statistic"] > 0.5
+    assert shifted["raw_p"] < 1e-6
+    assert shifted["q_value"] is not None and shifted["q_value"] < payload["alpha"]
+    assert shifted["significant"] is True
+    assert shifted["psi"] > 0.25
+    assert shifted["psi_severity"] == "major"
+    assert "psi_major" in shifted["flags"]
+    assert shifted["flagged"] is True
+    assert shifted["wasserstein_distance"] > 1.0
+    assert shifted["wasserstein_normalized"] > 1.0
+    assert shifted["cliffs_delta"] > 0.6
+    delta_ci = shifted["cliffs_delta_ci"]
+    assert delta_ci is not None and delta_ci[0] > 0.0 and delta_ci[0] <= delta_ci[1]
+    assert shifted["hodges_lehmann_shift"] == pytest.approx(2.0, abs=1e-9)
+    hl_ci = shifted["hodges_lehmann_ci"]
+    assert hl_ci is not None and 0.5 < hl_ci[0] <= hl_ci[1] < 3.5
+
+    unchanged = rows["x2"]
+    assert unchanged["flagged"] is False
+    assert unchanged["flags"] == []
+    assert unchanged["significant"] is False
+    assert unchanged["psi"] == pytest.approx(0.0, abs=1e-9)
+    assert unchanged["raw_p"] == pytest.approx(1.0)
+    assert unchanged["cliffs_delta"] == pytest.approx(0.0, abs=1e-9)
+    assert unchanged["hodges_lehmann_shift"] == pytest.approx(0.0, abs=1e-9)
+    assert rows["cat"]["flagged"] is False
+
+
+def test_compare_marginal_identical_copies_are_unflagged_deterministic_and_json_safe():
+    train = _base_frame()
+    copy = train.copy()
+
+    first = compare_marginal(train, copy, target="y", seed=3)
+    second = compare_marginal(train, copy, target="y", seed=3)
+    assert json.dumps(first, allow_nan=False)
+    first_without_time = {key: value for key, value in first.items() if key != "provenance"}
+    second_without_time = {key: value for key, value in second.items() if key != "provenance"}
+    assert first_without_time == second_without_time
+
+    assert all(row["flagged"] is False for row in first["features"])
+    assert all(row["flags"] == [] for row in first["features"])
+    assert all(row["significant"] is False for row in first["features"])
+    numeric = {row["column"]: row for row in first["features"] if row["kind"] == "numeric"}
+    assert numeric["x1"]["psi"] == pytest.approx(0.0, abs=1e-9)
+    assert numeric["x1"]["cliffs_delta"] == pytest.approx(0.0, abs=1e-9)
+    assert numeric["x1"]["hodges_lehmann_shift"] == pytest.approx(0.0, abs=1e-9)
+    categorical = next(row for row in first["features"] if row["kind"] == "categorical")
+    assert categorical["total_variation"] == pytest.approx(0.0)
+    assert categorical["jensen_shannon"] == pytest.approx(0.0)
+    assert categorical["unseen_category_rate"] == pytest.approx(0.0)
+    assert categorical["cramers_v"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_compare_marginal_categorical_shift_reports_unseen_rate_and_jsd():
+    train = _base_frame()
+    test = _shifted_categorical(train)
+
+    payload = compare_marginal(train, test, target="y", seed=0)
+    row = next(item for item in payload["features"] if item["column"] == "cat")
+
+    assert row["kind"] == "categorical"
+    assert row["reason"] is None
+    expected_unseen = float((train["cat"] == "c").mean())
+    assert row["unseen_category_rate"] == pytest.approx(expected_unseen)
+    assert row["total_variation"] == pytest.approx(expected_unseen)
+    assert row["jensen_shannon"] > 0.0
+    assert row["levels"] == 4
+    assert row["p_method"] == "chi_square"
+    assert row["cramers_v"] == pytest.approx(np.sqrt(row["chi2"] / 400.0))
+    assert row["cramers_v"] > 0.3
+    assert row["cramers_v_ci"] is not None and row["cramers_v_ci"][0] > 0.0
+    assert row["total_variation_ci"] is not None
+    assert "cramers_v_medium" in row["flags"]
+    assert "total_variation_small" in row["flags"]
+    assert row["flagged"] is True
+    assert row["raw_p"] < 0.05
+    assert row["significant"] is True
+
+
+def test_compare_marginal_categorical_guard_uses_monte_carlo_and_handles_many_levels():
+    left = pd.DataFrame({"cat": ["a"] * 97 + ["b"] * 3})
+    right = pd.DataFrame({"cat": ["a"] * 199 + ["b"] * 1})
+
+    payload = compare_marginal(left, right, seed=0)
+    row = payload["features"][0]
+    assert row["p_method"] == "monte_carlo"
+    assert row["min_expected"] < 5.0
+    assert row["mc_reps"] == payload["provenance"]["mc_reps"]
+    assert 0.0 < row["raw_p"] <= 1.0
+    assert row["q_value"] == pytest.approx(row["raw_p"])
+    again = compare_marginal(left, right, seed=0)
+    assert again["features"] == payload["features"]
+
+    many_left = pd.DataFrame({"cat": [f"v{i}" for i in range(60)]})
+    many_right = pd.DataFrame({"cat": [f"v{i}" for i in range(59, -1, -1)]})
+    many = compare_marginal(many_left, many_right, seed=0)
+    many_row = many["features"][0]
+    assert many_row["reason"] == "too_many_levels"
+    assert many_row["raw_p"] is None
+    assert many_row["q_value"] is None
+    assert many_row["flagged"] is False
+    assert many["family_size"] == 0
+    assert many_row["total_variation"] == pytest.approx(0.0)
+
+
+def test_compare_marginal_reports_untestable_columns_without_counting_them():
+    n = 20
+    reference = pd.DataFrame(
+        {
+            "tiny": [1.0, 2.0, 3.0, 4.0, 5.0] + [np.nan] * 15,
+            "mixed": np.arange(n, dtype=float),
+        }
+    )
+    current = pd.DataFrame(
+        {
+            "tiny": [1.0, 2.0, 3.0, 4.0, 5.0] + [np.nan] * 15,
+            "mixed": [f"v{i}" for i in range(n)],
+        }
+    )
+
+    payload = compare_marginal(
+        reference, current, features=["tiny", "mixed", "absent"], seed=0
+    )
+    rows = {row["column"]: row for row in payload["features"]}
+    assert rows["tiny"]["reason"] == "too_few_finite_values"
+    assert rows["tiny"]["raw_p"] is None and rows["tiny"]["flagged"] is False
+    assert rows["mixed"]["reason"] == "type_mismatch"
+    assert rows["mixed"]["raw_p"] is None
+    assert rows["absent"]["reason"] == "missing_column"
+    assert payload["family_size"] == 0
+    assert [row["column"] for row in payload["features"]] == ["absent", "mixed", "tiny"]
+
+    capped = compare_marginal(_base_frame(), _base_frame(), max_columns=2, seed=0)
+    assert len(capped["features"]) == 2
+    assert capped["provenance"]["features_truncated"] is True
+
+
+def test_compare_marginal_rejects_bad_inputs():
+    frame = _base_frame(n=20)
+    with pytest.raises(TypeError):
+        compare_marginal([1, 2], frame)
+    with pytest.raises(TypeError):
+        compare_marginal(frame, {"not": "a frame"})
+    with pytest.raises(ValueError):
+        compare_marginal(frame.iloc[0:0], frame)
+    with pytest.raises(ValueError):
+        compare_marginal(frame, frame, alpha=1.5)
+    with pytest.raises(ValueError):
+        compare_marginal(frame, frame, correction="bogus")
+    with pytest.raises(ValueError):
+        compare_marginal(frame, frame, max_rows=-1)
