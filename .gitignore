@@ -83,6 +83,12 @@ mlruns/
 wandb/
 *.log
 
+# ---- Web UI browser-test artifacts (P8.2) ----
+webui/test-results/
+webui/playwright-report/
+webui/.e2e-api-home/
+webui/e2e/.artifacts/
+
 # ---- Secrets / credentials ----
 .env
 .env.*
