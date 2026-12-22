@@ -1,0 +1,682 @@
+/**
+ * Shared types for the HESurrogate control-plane API.
+ *
+ * These mirror the payloads returned by `api/routers/*.py` and the request
+ * schemas in `api/schemas/experiments.py`. Anything the API returns as a
+ * free-form dict stays `Record<string, unknown>` rather than an invented shape.
+ */
+
+export type Json = Record<string, unknown>;
+
+/* ------------------------------------------------------------------ */
+/* Health                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface HealthResponse {
+  status: "ok";
+  version: string;
+  state_dir: string;
+  registry_root: string | null;
+  runtime_mounted: boolean;
+}
+
+export interface ReadyResponse {
+  status: "ready" | "degraded";
+  version: string;
+  checks: {
+    storage_writable: boolean;
+    compiler_linker: boolean;
+    registry_root: boolean;
+  };
+  environment: {
+    python: string;
+    platform: string;
+    machine: string;
+    target: {
+      os: string;
+      arch: string;
+      device: string;
+      machine?: string;
+      [key: string]: unknown;
+    };
+    linker: string | null;
+    packages: Record<string, string | null>;
+  };
+  storage: { root: string; registry: string };
+  auth_enforced: boolean;
+  job: { isolation: string; timeout_s: number };
+}
+
+export interface PolicyResponse {
+  excluded_server_workflows: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth                                                                */
+/* ------------------------------------------------------------------ */
+
+export interface AuthStatus {
+  auth_enforced: boolean;
+  login_available: boolean;
+  bootstrap_required: boolean;
+  session_ttl_seconds: number;
+}
+
+export interface PublicUser {
+  user_id: number;
+  username: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  is_admin?: boolean;
+}
+
+export interface Principal {
+  user_id: number | null;
+  username: string;
+  is_admin: boolean;
+  source: "session" | "api_key" | "static" | "anonymous";
+  user?: PublicUser | null;
+  auth_enforced?: boolean;
+  [key: string]: unknown;
+}
+
+export interface ApiKeyRecord {
+  id: number;
+  user_id: number;
+  name: string;
+  prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Jobs & logs                                                         */
+/* ------------------------------------------------------------------ */
+
+export type JobStatus =
+  | "queued"
+  | "running"
+  | "paused"
+  | "cancelled"
+  | "interrupted"
+  | "timed_out"
+  | "completed"
+  | "failed";
+
+export interface JobLogCounts {
+  DEBUG: number;
+  INFO: number;
+  WARNING: number;
+  ERROR: number;
+  CRITICAL: number;
+}
+
+export interface JobRecord {
+  job_id: string;
+  task_name: string;
+  kind: string;
+  backend?: string;
+  status: JobStatus;
+  created_at: string;
+  updated_at: string;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  label?: string | null;
+  display_name?: string;
+  aliased_at?: string | null;
+  aliased_by?: string | null;
+  heartbeat_at?: string | null;
+  elapsed_seconds?: number | null;
+  deadline_s?: number | null;
+  isolation?: string;
+  resumable?: boolean;
+  checkpoint_ready?: boolean | null;
+  log_counts?: JobLogCounts;
+  resume?: Record<string, unknown> | null;
+  timeout?: Record<string, unknown> | null;
+  requested_by?: string;
+  [key: string]: unknown;
+}
+
+/** The trimmed record `/api/jobs/active` and list summaries carry. */
+export interface JobSummary {
+  job_id: string;
+  task_name: string;
+  display_name?: string;
+  kind: string;
+  backend?: string;
+  status: JobStatus;
+  created_at: string;
+  updated_at: string;
+  heartbeat_at?: string | null;
+  elapsed_seconds?: number | null;
+  deadline_s?: number | null;
+  timeout?: Record<string, unknown> | null;
+  log_counts?: JobLogCounts;
+}
+
+export interface JobsResponse {
+  jobs: JobRecord[];
+}
+
+export interface ActiveJobsResponse {
+  jobs: JobSummary[];
+  count: number;
+}
+
+export type LogLevel = "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+
+export interface LogEntry {
+  seq: number;
+  ts: string;
+  level: LogLevel;
+  logger: string;
+  message: string;
+  job_id: string;
+  task_name: string | null;
+  kind: string | null;
+  [key: string]: unknown;
+}
+
+export interface JobLogsResponse {
+  entries: LogEntry[];
+  counts: Record<LogLevel, number>;
+  total: number;
+}
+
+export interface JobLogQuery {
+  level?: LogLevel;
+  /** Comma-separated explicit severity set, e.g. "WARNING,ERROR". */
+  levels?: string;
+  query?: string;
+  limit?: number;
+  since_seq?: number;
+  [key: string]: string | number | undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* Datasets                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface PartitionInfo {
+  name: string;
+  rows: number;
+  columns: string[];
+  fingerprint?: string | null;
+  target?: string | null;
+  owner?: string | null;
+  lineage?: Record<string, unknown> | null;
+  [key: string]: unknown;
+}
+
+export interface TaskConfig {
+  target?: string | null;
+  ignored_columns?: string[] | null;
+  [key: string]: unknown;
+}
+
+export interface TaskDescription {
+  config: TaskConfig;
+  partitions: PartitionInfo[];
+}
+
+export interface PartitionPreview {
+  partition: string;
+  rows: number;
+  columns: string[];
+  dtypes: Record<string, string>;
+  preview: Array<Record<string, unknown>>;
+}
+
+/** Common body of `impute`, `clip-outliers` and `deduplicate`. */
+export interface TransformRequest {
+  partition: string;
+  new_partition: string;
+  method: string;
+  columns?: string[] | null;
+  params?: Record<string, unknown>;
+}
+
+export interface TransformResponse extends PartitionInfo {
+  transform: Record<string, unknown>;
+}
+
+export interface PreflightMessage {
+  code: string;
+  severity: string;
+  blocking?: boolean;
+  message: string;
+  columns?: string[];
+  [key: string]: unknown;
+}
+
+export interface PreflightReport {
+  partition: string;
+  blocking: boolean;
+  messages: PreflightMessage[];
+  fhe: PreflightMessage[];
+  [key: string]: unknown;
+}
+
+/* ------------------------------------------------------------------ */
+/* Experiments & compilation                                           */
+/* ------------------------------------------------------------------ */
+
+export interface FHESearchSpace {
+  n_bits_min?: number;
+  n_bits_max?: number;
+  error_mode?: "p_error" | "global_p_error" | string;
+  p_error?: number | null;
+  global_p_error?: number | null;
+  rounding_threshold_bits?: number | number[] | null;
+  max_depth?: Record<string, number> | null;
+  n_estimators?: Record<string, number> | null;
+}
+
+export interface FHEBudget {
+  max_bit_width?: number | null;
+  max_estimated_latency_ms?: number | null;
+}
+
+export interface SearchEffort {
+  cv?: number;
+  max_iter?: number;
+  min_evals?: number;
+}
+
+export interface ExperimentRequest {
+  estimator?: string;
+  fhe_search_space?: FHESearchSpace;
+  fhe_budget?: FHEBudget;
+  search?: SearchEffort;
+  evaluation_mode?: "simulate" | "clear" | string;
+  partition?: string;
+  calibration_partition?: string;
+  client_steps?: string[];
+  model_params?: Record<string, unknown>;
+  random_state?: number;
+  label?: string | null;
+}
+
+export interface ExperimentSubmission {
+  job_id: string;
+  status: JobStatus;
+  kind: string;
+  spec?: Record<string, unknown>;
+  resumed_from?: string;
+  note?: string;
+  [key: string]: unknown;
+}
+
+export interface CatalogEstimator {
+  name: string;
+  family: string | null;
+  tasks: string[];
+  defaults: Record<string, unknown>;
+  bit_width_params: string[];
+  rounding_capable: boolean;
+  fhe_notes: string | null;
+}
+
+export interface CatalogResponse {
+  estimators: CatalogEstimator[];
+  limits: Record<string, unknown>;
+  client_steps: string[];
+  evaluation_modes: string[];
+  presets: Record<string, Record<string, unknown>>;
+  ciphertext_formats: string[];
+  note: string;
+}
+
+export interface LeaderboardResponse {
+  job_id: string;
+  task_name: string;
+  status: JobStatus;
+  leaderboard: Record<string, unknown> | null;
+  dataset: Record<string, unknown> | null;
+  spec: Record<string, unknown> | null;
+  audit: Record<string, unknown> | null;
+}
+
+export interface CompileRequest {
+  estimator?: string;
+  fhe_search_space?: FHESearchSpace;
+  model_params?: Record<string, unknown>;
+  client_steps?: string[];
+  partition?: string;
+  calibration_partition?: string;
+  evaluation_mode?: string;
+  random_state?: number;
+  n_verify_samples?: number;
+  ciphertext_format?: string;
+  via_mlir?: boolean;
+  rust_export?: boolean;
+  verify_execute?: boolean;
+  register_bundle?: boolean;
+  label?: string | null;
+}
+
+export interface CompileSubmission {
+  job_id: string;
+  status: JobStatus;
+  kind: string;
+  version: string;
+}
+
+export interface CompileStatus {
+  job_id: string;
+  status: JobStatus;
+  version?: string;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  log_counts?: JobLogCounts;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bundles & registry                                                  */
+/* ------------------------------------------------------------------ */
+
+export interface BundleVersionEntry {
+  version: string;
+  [key: string]: unknown;
+}
+
+export interface BundleListResponse {
+  task_name: string;
+  versions: BundleVersionEntry[];
+  host: Record<string, unknown>;
+}
+
+export interface BundleVerifyResult {
+  verified: boolean;
+  manifest_digest?: string;
+  error?: string;
+  path?: string;
+  note?: string;
+  [key: string]: unknown;
+}
+
+export interface RunConfig {
+  task_name: string;
+  version: string;
+  path: string;
+  schema_version?: number;
+  manifest_digest?: string;
+  created_at?: string;
+  estimator?: string;
+  metrics?: Record<string, unknown>;
+  known_gaps?: string[];
+  fhe: Record<string, unknown>;
+  calibration?: Record<string, unknown> | null;
+  dataset_fingerprint?: string | null;
+  hardware?: Record<string, unknown>;
+  artifacts?: Array<Record<string, unknown>>;
+  api?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface RegistryTaskResponse {
+  task_name: string;
+  host: Record<string, unknown>;
+  versions: Record<string, BundleVersionEntry>;
+  named_aliases: Record<string, { model_version: string; state?: string; [key: string]: unknown }>;
+  history: Array<Record<string, unknown>>;
+}
+
+export interface PromoteRequest {
+  state: string;
+  allow_cross_architecture?: boolean;
+}
+
+export interface PromoteResponse {
+  task_name: string;
+  version: string;
+  state: string;
+  host: Record<string, unknown>;
+  target: Record<string, unknown> | null;
+  cross_architecture_record_only: boolean;
+  note: string;
+}
+
+export interface RecompileRequest {
+  partition?: string;
+  new_version?: string | null;
+}
+
+export interface RecompileResponse {
+  task_name: string;
+  from_version: string;
+  version: string;
+  target: Record<string, unknown> | null;
+  metrics: Record<string, unknown>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Evaluation & explainability                                         */
+/* ------------------------------------------------------------------ */
+
+export interface NestedCVRequest {
+  estimator?: string;
+  fhe_search_space?: FHESearchSpace;
+  param_grid?: Record<string, unknown[]> | null;
+  outer_splits?: number;
+  inner_splits?: number;
+  scoring?: string | null;
+  partition?: string;
+  calibration_fraction?: number;
+  random_state?: number;
+}
+
+export interface CompareRequest {
+  version_a: string;
+  version_b: string;
+  partition?: string;
+}
+
+export interface FidelityRequest {
+  partition?: string;
+  n_bins?: number;
+}
+
+export interface EvaluationVersionsResponse {
+  task_name: string;
+  versions: Record<string, BundleVersionEntry>;
+}
+
+export interface GlobalExplainRequest {
+  partition?: string;
+  n_repeats?: number;
+  features?: string[] | null;
+  pdp_features?: string[] | null;
+  ale_features?: string[] | null;
+  grid_resolution?: number;
+  bins?: number;
+  max_rows?: number;
+}
+
+export interface SensitivityRequest {
+  partition?: string;
+  method?: "sobol" | "morris" | "delta" | string;
+  samples?: number;
+  max_rows?: number;
+  features?: string[] | null;
+}
+
+export interface ExplainReportRequest {
+  version: string;
+  partition?: string;
+  title?: string;
+  importance?: boolean;
+  pdp_features?: string[] | null;
+  ale_features?: string[] | null;
+  pdp_grid?: number;
+  bins?: number;
+  local_rows?: number;
+  sensitivity?: "sobol" | "morris" | "delta" | "off";
+  sensitivity_samples?: number;
+  max_rows?: number;
+  pdf?: boolean;
+}
+
+export interface ReportSubmission {
+  job_id: string;
+  status: JobStatus;
+  kind: string;
+}
+
+export interface ReportStatus {
+  job_id: string;
+  status: JobStatus;
+  result: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export type ReportFilename = "report.md" | "results.json" | "report.tex" | "report.pdf" | "report.zip";
+
+export interface GateRequest {
+  partition?: string;
+  min_accuracy?: number | null;
+  max_accuracy_drop?: number;
+  min_label_agreement?: number;
+  max_bit_width?: number;
+  require_encrypted_sanity?: boolean;
+  encrypted_tolerance?: number;
+  encrypted_rows?: number;
+}
+
+export interface GateEvaluation {
+  passed: boolean;
+  gates: Array<Record<string, unknown>> | Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+/* ------------------------------------------------------------------ */
+/* Evaluation keys & inference                                         */
+/* ------------------------------------------------------------------ */
+
+export interface KeyRecord {
+  key_uid: string;
+  user_id: number | string;
+  task_name: string;
+  model_version: string;
+  arch: string | null;
+  bytes: number;
+  sha256: string;
+  created_at: string;
+  expires_at: string | null;
+}
+
+export interface KeyUploadResponse {
+  key_uid: string;
+  model_version: string;
+  arch: string | null;
+  bytes: number;
+  sha256: string;
+  created_at: string;
+  expires_at: string | null;
+}
+
+export interface KeyListResponse {
+  keys: KeyRecord[];
+  count: number;
+}
+
+export interface ModelInfo {
+  task_name?: string;
+  model_version?: string;
+  [key: string]: unknown;
+}
+
+export interface ModelsResponse {
+  models: ModelInfo[];
+  host: Record<string, unknown>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Projects                                                            */
+/* ------------------------------------------------------------------ */
+
+export type ProjectStatus = "proposed" | "under_investigation" | "inconclusive" | string;
+
+export interface ProjectCreate {
+  title: string;
+  question: string;
+  hypothesis: string;
+  task_name?: string | null;
+  decision?: string | null;
+}
+
+export interface ProjectPatch {
+  status?: ProjectStatus;
+  decision?: string | null;
+  notes?: string | null;
+}
+
+export interface EvidenceAppend {
+  kind: "experiment" | "compilation" | "evaluation" | "fidelity" | "gate" | "note";
+  summary: string;
+  refs?: Record<string, unknown>;
+}
+
+export interface EvidenceEntry {
+  evidence_id: string;
+  kind: string;
+  summary: string;
+  refs: Record<string, unknown>;
+  recorded_at: string;
+  recorded_by: string;
+}
+
+export interface Project extends Json {
+  project_id: string;
+  title: string;
+  question: string;
+  hypothesis: string;
+  task_name: string | null;
+  decision: string | null;
+  status: ProjectStatus;
+  notes: string | null;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  evidence?: EvidenceEntry[];
+  evidence_count?: number;
+  history?: Array<Record<string, unknown>>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Experiment design                                                   */
+/* ------------------------------------------------------------------ */
+
+export interface DesignVariable {
+  name: string;
+  low: number;
+  high: number;
+}
+
+export interface LatinHypercubeRequest {
+  n_samples: number;
+  random_state?: number | null;
+}
+
+export interface SuggestNextRequest {
+  variables: DesignVariable[];
+  samples: number[][];
+  values: number[];
+  n_candidates?: number;
+  beta?: number;
+  random_state?: number | null;
+}
+
+export interface LatinHypercubeResponse {
+  columns: string[];
+  points: number[][];
+}
+
+export interface SuggestNextResponse {
+  columns: string[];
+  result: Record<string, unknown>;
+}

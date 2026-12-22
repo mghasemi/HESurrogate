@@ -63,3 +63,64 @@ release, operate, system) with route-level code splitting, a shared API/WebSocke
   `--host 0.0.0.0` or a config change.
 - `webui/dist` is not copied into the runtime image, so inside the current image `/` still
   serves the legacy dashboard until P8.3 adds the web build stage.
+
+## P0.2 — Typed API & WebSocket client
+
+### Why
+
+Every page needs one place that knows where the API lives, how credentials travel, and how
+the control plane's standard error envelope maps to something a user can read. Without it
+each page grows its own fetch call and its own error handling.
+
+### Decisions
+
+- **One module per API domain** under `webui/src/api/` (`auth`, `jobs`, `datasets`,
+  `experiments`, `compilation`, `bundles`, `evaluation`, `explain`, `reports`, `gates`,
+  `registry`, `keys`, `inference`, `projects`, `design`, plus a `legacy` bridge for the
+  Phase-6 dashboard routes), re-exported from `index.ts`. Types mirror the routers and
+  request schemas; free-form dict responses stay `Record<string, unknown>`.
+- **Base and key storage.** `localStorage` keys `hesurrogate_api_base` / `hesurrogate_api_key`,
+  falling back to `VITE_API_BASE_URL` then same-origin (`""`). `credentials: "include"`
+  rides the HttpOnly session cookie; the key goes as `X-API-Key` on HTTP and as the
+  `api_key` query parameter on WebSocket handshakes (browsers cannot set WS headers).
+- **Error envelope → typed `ApiError`.** `buildApiError` parses
+  `{detail, status, error, request_id}` into `status`, `code`, `message`, `detail`,
+  `requestId` and the `X-Reason` refusal code. The seven statuses the plan names
+  (400/401/403/404/409/413/422) get their exact server codes; FastAPI 422 `detail` lists
+  render as `field: message; …`; non-JSON bodies and network failures (status 0,
+  `network_error`) fall back cleanly.
+- **Toast/banner store.** `notifications.ts` is a small subscribable array
+  (`notify`, `notifyError`, `subscribeNotifications`, `dismiss`, `clear`); the fetch wrapper
+  emits an error notification on every failure unless the caller passes `silent: true`.
+  Rendering the banner belongs to the app shell (P0.3).
+- **Helpers split by body type.** `request` (JSON), `requestForm`/`requestFormBlob`
+  (multipart; `Content-Type` deliberately unset so the browser sets the boundary),
+  `requestBlob`/`requestText` (downloads and Markdown reports). `predictFhe` only accepts
+  opaque bytes (`Blob`s), never plaintext feature rows.
+- **WebSocket helper** (`openJobStream` / `subscribeToJob`) parses JobRecord frames,
+  surfaces `{error: "..."}` frames, closes on unsubscribe, and ignores malformed frames.
+  No auto-reconnect: callers keep a light poll as fallback (same pattern as SKSurrogate).
+- **Vitest + jsdom** were added now because the item's acceptance asks for unit-tested
+  envelope mapping; `npm run test` runs `src/**/*.test.{ts,tsx}` (P8.1 reuses the config).
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| `npm run test` | 4 files, **39 tests pass** in ~0.3 s (errors 12, config 7, client 14, jobs 6) |
+| `npm run build` (`tsc -b && vite build`) | passes; production bundle unchanged (API layer not imported by a page yet) |
+| `npm run lint` (oxlint) | clean |
+| Added dev dependencies | `vitest ^5.1.2`, `jsdom ^31.3.0` (lockfile updated, 0 vulnerabilities) |
+
+### Deliberate non-goals for P0.2
+
+- No auth gate, top bar, task picker or toast component (P0.3).
+- No TanStack Query hooks — pages own their queries.
+- No upload progress events (fetch has no standard upload progress).
+
+### Honest gaps
+
+- WebSocket reconnection is left to callers (poll fallback), not built into the helper.
+- `predictFhe` returns the raw binary response and exposes the execution headers
+  (`X-FHE-Execution-Ms`, `X-Request-ID`, `X-HESurrogate-Rows`) rather than parsing the
+  framed ciphertexts — decryption stays client-side, as the boundary requires.

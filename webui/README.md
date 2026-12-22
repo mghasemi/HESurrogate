@@ -6,9 +6,13 @@ model files, datasets or keys on disk.
 
 ## Layout
 
-- `src/` — application code. `src/App.tsx` owns the router (route-level `React.lazy`
-  code splitting); pages live in `src/pages/`, the typed API/WebSocket client lands in
-  `src/api/`, and the auth gate + shell in `src/layout/` (plan P0.2/P0.3).
+- `src/api/` — the typed API/WebSocket client: `client.ts` (fetch wrapper), `config.ts`
+  (base URL / API key storage), `errors.ts` (standard envelope → `ApiError`),
+  `notifications.ts` (toast/banner store), `websocket.ts` (job progress stream), and one
+  module per API domain (`auth`, `jobs`, `datasets`, `experiments`, `compilation`,
+  `bundles`, `evaluation`, `explain`, `reports`, `gates`, `registry`, `keys`, `inference`,
+  `projects`, `design`, `legacy`) re-exported from `index.ts`. Unit tests sit beside them.
+- `src/pages/` — lazy-loaded pages; the auth gate + shell land in `src/layout/` (P0.3).
 - `legacy/index.html` — the Phase-6 single-file dashboard, kept only as a fallback served
   by `api/webui.py` when no Vite build exists.
 - `dist/` — `npm run build` output (git-ignored). FastAPI serves it directly when present.
@@ -20,6 +24,7 @@ cd webui
 npm install
 npm run dev          # http://localhost:5174, proxies /api (HTTP + WS) to 127.0.0.1:8013
 npm run build        # tsc -b && vite build -> dist/
+npm run test         # vitest (jsdom) — API client unit tests live beside src/api/
 npm run lint         # oxlint
 ```
 

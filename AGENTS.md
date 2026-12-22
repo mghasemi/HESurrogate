@@ -320,6 +320,12 @@ the Docs.
     `webui/dist` SPA (index fallback, `/api` never shadowed) and falls back to the legacy
     dashboard moved to `webui/legacy/index.html`. Design + measured build output:
     `docs/webui-design.md`. Tests: `tests/api/test_webui_serving.py`.
+  * **P0.2 — complete.** `webui/src/api/`: per-domain typed modules (`auth`, `jobs`,
+    `datasets`, `experiments`, `compilation`, `bundles`, `evaluation`, `explain`,
+    `reports`, `gates`, `registry`, `keys`, `inference`, `projects`, `design`, `legacy`),
+    base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
+    `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
+    tests pass; build/lint clean.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

@@ -1,0 +1,34 @@
+/**
+ * Registry endpoints (`/api/registry`): lifecycle versions, named aliases, promotion
+ * with the architecture guard, and the recompile remedy for a mismatched circuit.
+ */
+
+import { get, post } from "./client";
+import type {
+  PromoteRequest,
+  PromoteResponse,
+  RecompileRequest,
+  RecompileResponse,
+  RegistryTaskResponse,
+} from "./types";
+
+function seg(value: string): string {
+  return encodeURIComponent(value);
+}
+
+export const registryTask = (taskName: string) =>
+  get<RegistryTaskResponse>(`/api/registry/${seg(taskName)}`);
+
+/** Promote one version; a 409 names an architecture mismatch against `host`. */
+export const promoteVersion = (taskName: string, version: string, body: PromoteRequest) =>
+  post<PromoteResponse>(`/api/registry/${seg(taskName)}/${seg(version)}/promote`, body);
+
+/** Recompile on this host from the saved quantised model and register a new version. */
+export const recompileVersion = (taskName: string, version: string, body: RecompileRequest = {}) =>
+  post<RecompileResponse>(`/api/registry/${seg(taskName)}/${seg(version)}/recompile`, body);
+
+export const namedAliases = (taskName: string) =>
+  get<{
+    task_name: string;
+    named_aliases: Record<string, { model_version: string; [key: string]: unknown }>;
+  }>(`/api/registry/${seg(taskName)}/aliases`);
