@@ -83,6 +83,20 @@ class TransformPayload(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class EncodeTargetPayload(BaseModel):
+    """Encode a label column into integers as a new immutable partition.
+
+    ``binary`` requires exactly two observed labels and maps them to 0/1 in sorted
+    order; ``ordinal`` maps the sorted labels to ``0..k-1``. The mapping is recorded
+    in the new partition's lineage and returned, so a caller can invert it.
+    """
+
+    partition: str
+    new_partition: str
+    method: Literal["binary", "ordinal"] = "ordinal"
+    target: str | None = None
+
+
 def _frame_or_404(task_name: str, name: str) -> pd.DataFrame:
     try:
         return store.load_partition(task_name, name)
@@ -242,6 +256,158 @@ def preview_partition(
             for row in head.to_dict(orient="records")
         ],
     }
+
+
+@router.get("/{task_name}/{partition}/sensitive-scan")
+def sensitive_scan(
+    task_name: str,
+    partition: str,
+    max_scan_rows: int = Query(1000, ge=1, le=10000),
+) -> dict[str, Any]:
+    """PII-like column-name and value-pattern scan over a stored partition.
+
+    Counts and column names only — never matched cell contents. The scan is
+    limited to the first ``max_scan_rows`` rows and covers text/integer cells;
+    pattern matches are review indicators, not verified identities.
+    """
+    from SKSurrogate.monitoring import sensitive_feature_report
+
+    frame = _frame_or_404(task_name, partition)
+    return sensitive_feature_report(frame, max_scan_rows=max_scan_rows)
+
+
+@router.post("/{task_name}/encode-target", status_code=201)
+def encode_target(
+    task_name: str,
+    body: EncodeTargetPayload,
+    principal=Depends(require_user()),
+) -> dict[str, Any]:
+    """Materialise a partition whose target column is integer-encoded.
+
+    The source partition is never rewritten: encoding a label is a new partition with
+    the mapping stored in its lineage. This keeps the immutable-partition contract the
+    other transforms follow and gives the FHE search an integer target (concrete-ml's
+    Hummingbird path refuses non-integer labels).
+    """
+    frame = _frame_or_404(task_name, body.partition)
+    target = body.target or store.read_task_config(task_name).get("target")
+    if not target:
+        raise unprocessable(
+            "This task has no target column. Send target=... or PUT "
+            f"/api/datasets/{task_name}/target first.",
+            reason="no-target",
+        )
+    if target not in frame.columns:
+        raise unprocessable(
+            f"target {target!r} is not a column of partition {body.partition!r}",
+            reason="unknown-target",
+        )
+    series = frame[target]
+    observed = series.dropna()
+    if observed.empty:
+        raise unprocessable(
+            f"target {target!r} has no observed values to encode", reason="empty-target"
+        )
+    if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
+        labels = sorted(observed.unique().tolist())
+    else:
+        labels = sorted(observed.astype(str).unique().tolist())
+    if body.method == "binary" and len(labels) != 2:
+        raise unprocessable(
+            f"binary encoding needs exactly two labels; target {target!r} has "
+            f"{len(labels)} distinct value(s). Use method='ordinal' instead.",
+            reason="not-binary",
+        )
+    mapping = {str(label): index for index, label in enumerate(labels)}
+    encoded = series.map(
+        lambda value: mapping.get(str(value)) if pd.notna(value) else float("nan")
+    )
+    result = frame.copy()
+    result[target] = (
+        encoded.astype("int64") if not encoded.isna().any() else encoded.astype(float)
+    )
+    report = {
+        "operation": "encode-target",
+        "method": body.method,
+        "target": target,
+        "classes": len(labels),
+        "mapping": mapping,
+        "note": (
+            "Label mapping is recorded here and in the partition lineage; the source "
+            "partition is unchanged."
+        ),
+    }
+    record = _store_transform(
+        task_name,
+        source=body.partition,
+        new_name=body.new_partition,
+        frame=result,
+        report=report,
+        operation="encode-target",
+        actor=principal.username,
+    )
+    return {**record, "transform": report}
+
+
+@router.get("/{task_name}/{partition}/encoding-preview")
+def encoding_preview_endpoint(
+    task_name: str,
+    partition: str,
+    sample_rows: int = Query(1000, ge=50, le=10000),
+    max_outputs: int = Query(40, ge=5, le=200),
+) -> dict[str, Any]:
+    """Preview how the fold-local model preprocessor encodes the active features.
+
+    Fits the real ``FoldLocalDataPreprocessor`` on a bounded sample, so names and
+    widths are what a candidate model sees. Widened categorical outputs matter for
+    FHE: every output feature widens the circuit's input vector and accumulator.
+    """
+    frame = _frame_or_404(task_name, partition)
+    target = _target_or_refuse(task_name)
+    if target not in frame.columns:
+        raise unprocessable(
+            f"target {target!r} is not a column of partition {partition!r}",
+            reason="unknown-target",
+        )
+    try:
+        return preprocessing.encoding_preview(
+            frame,
+            target=target,
+            ignored=_ignored(task_name),
+            sample_rows=sample_rows,
+            max_outputs=max_outputs,
+        )
+    except preprocessing.ImputationError as error:
+        raise unprocessable(str(error), reason="encoding-preview-refused") from error
+
+
+@router.get("/{task_name}/{partition}/duplicates")
+def duplicate_analysis_endpoint(
+    task_name: str,
+    partition: str,
+    max_rows: int = Query(20000, ge=50, le=200000),
+) -> dict[str, Any]:
+    """Descriptive duplicate-row analysis before deciding whether to deduplicate.
+
+    Reports exact and feature-level duplicates, conflicting label groups, target
+    composition shifts and distributional cost. It writes nothing.
+    """
+    frame = _frame_or_404(task_name, partition)
+    target = _target_or_refuse(task_name)
+    if target not in frame.columns:
+        raise unprocessable(
+            f"target {target!r} is not a column of partition {partition!r}",
+            reason="unknown-target",
+        )
+    try:
+        return preprocessing.duplicate_analysis(
+            frame,
+            target=target,
+            ignored=_ignored(task_name),
+            max_rows=max_rows,
+        )
+    except preprocessing.ClipError as error:
+        raise unprocessable(str(error), reason="duplicate-analysis-refused") from error
 
 
 @router.get("/{task_name}/{partition}/preprocessing")

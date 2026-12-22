@@ -29,4 +29,5 @@ export * from "./keys";
 export * from "./inference";
 export * from "./projects";
 export * from "./design";
+export * from "./sensitivity";
 export * from "./legacy";

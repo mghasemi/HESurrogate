@@ -22,6 +22,22 @@ export const registryTask = (
   options: Pick<RequestOptions, "silent"> = {},
 ) => get<RegistryTaskResponse>(`/api/registry/${seg(taskName)}`, options);
 
+/**
+ * Cross-task registry listing (the Phase-6 runtime view): every servable bundle
+ * with its metadata; unloadable bundles carry an `error` field.
+ */
+export const registryModels = (options: Pick<RequestOptions, "silent"> = {}) =>
+  get<{
+    models: Array<{
+      task_name?: string;
+      model_version?: string;
+      estimator?: string;
+      error?: string;
+      [key: string]: unknown;
+    }>;
+    note?: string;
+  }>("/api/registry", options);
+
 /** Promote one version; a 409 names an architecture mismatch against `host`. */
 export const promoteVersion = (taskName: string, version: string, body: PromoteRequest) =>
   post<PromoteResponse>(`/api/registry/${seg(taskName)}/${seg(version)}/promote`, body);

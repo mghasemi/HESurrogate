@@ -204,3 +204,86 @@ cookie-authenticated mutations, so every session-authenticated POST from the dev
   has no `__main__` — so it documents the environment-variable bootstrap only.
 - Identity menu is a native `<details>` element; no focus-trap/escape handling beyond
   browser defaults.
+
+## P1 — Dashboard & 1. Data stage
+
+### Why
+
+Phase 0 shipped the shell and typed client without real page content. P1 ports SKSurrogate's
+plaintext data-registration, EDA and transformation workflow, plus the two analysis pages
+(feature analysis and experiment design), and adds the FHE-readiness advisories the plan
+requires (calibration split, outlier clipping, encoding width). Every route in this phase is
+**client-side / plaintext**: no circuit is compiled and no plaintext row is sent to a serving
+runtime.
+
+### Decisions
+
+- **Label encoding is an immutable transform, not an upload-time rewrite.** The upload
+  endpoint keeps its existing contract; `POST /api/datasets/{task}/encode-target` writes a new
+  partition whose target column is integer-encoded (`binary` requires exactly two labels;
+  `ordinal` maps sorted labels to `0..k-1`) and records the mapping in the new partition's
+  lineage. The source partition and its text labels stay untouched. This matches the
+  immutable-partition rule the other transforms follow and gives the Hummingbird path an
+  integer target.
+- **PII scan reuses the library helper.** `GET /api/datasets/{task}/{partition}/sensitive-scan`
+  wraps `SKSurrogate.monitoring.sensitive_feature_report`: column-name hints plus bounded
+  value-pattern counts (email / SSN / phone) over the first `max_scan_rows` rows. Counts and
+  column names only — never cell values — so the response is safe to render.
+- **Existing preprocessing helpers are exposed, not reimplemented.**
+  `GET .../encoding-preview` fits the real `FoldLocalDataPreprocessor` on a bounded sample and
+  flags columns whose one-hot width widens the circuit input; `GET .../duplicates` wraps
+  `duplicate_analysis` and writes nothing. The Transform tab highlights both for FHE.
+- **EDA tiers follow the Open tabs.** Overview / Distributions / Relationships request tier 1;
+  Quality & missingness tier 2; Stability & drift tier 3. The payload's own `tiers_run` is
+  displayed so a reader sees which blocks actually ran.
+- **Sensitivity is a job over numeric partition columns.** New `api/routers/sensitivity.py`
+  wraps `SKSurrogate.SensAprx` (sobol / morris / delta-mmnt, `num_smpl` capped) as a
+  background job; `correlation-threshold` and `correlation-matrix` wrap `CorrelationThreshold`
+  and Pearson correlation synchronously. Non-numeric features are excluded and named; a
+  non-numeric target is a 422 that points at `encode-target`. Features are capped at 50.
+- **Dashboard pins are registry production aliases.** The top-bar pill already reads
+  `aliases.production`; the Dashboard lists those across `/api/tasks` and states that the
+  dedicated pin store arrives with P6.2. Compiled-bundle count comes from `GET /api/registry`
+  (`RuntimePool.models()`); job counts come from `GET /api/jobs`.
+- **Shared page primitives** (`Card`, `Stat`, `Table`, `Tabs`, `KeyValues`, `StatusBadge`,
+  `fmtNum`, `fmtSci`, `downloadBlob`) were added to `components/ui.tsx` with matching CSS.
+- **Experiment Design stays external and manual.** Variables → Latin-hypercube plan (CSV
+  download) → GP-LCB next point from pasted observations (≥ 2 rows, scalar minimised). Observed
+  numeric ranges from the train partition are an editable prefill, not extrapolation limits.
+
+### Measured (2026-12-21)
+
+| Check | Result |
+| :--- | :--- |
+| `npm run build` | passes; new chunks: `Dashboard` 11.20 kB (4.35 gzip), `Datasets` 13.68 kB (4.76), `Preprocessing` 26.53 kB (7.60), `FeatureAnalysis` 9.28 kB (3.22), `Design` 9.46 kB (3.48); CSS 10.24 kB (2.77 gzip) |
+| `npm run test` | 5 files, 48 tests pass (page interaction tests are P8.1) |
+| `npm run lint` | exit 0 (warnings only: fast-refresh context exports, set-state-in-effect on task/partition default selection) |
+| Python fast tier | **367 tests** pass; +11 new (`test_dataset_inspection.py` 7, `test_feature_analysis.py` 4) from the 356 baseline |
+| `ruff check .` | clean |
+| Live pages (Vite :5174 → API :8013, task `demo-p1` with 80 rows) | Dashboard, Datasets, all six Preprocessing tabs, Feature Analysis, Design render with **0 error notes** |
+| Live Datasets | preview 80 rows / 6 columns; PII scan reports `email` name+email pattern count (`email×80`); calibration indicator reports "no dedicated calibration partition" |
+| Live Preprocessing | encoding preview reports 4 input features → 7 model features (city one-hot) and the FHE width advisory; duplicate analysis renders; clip materialise created `train-clipped` (201) |
+| Live Feature Analysis | correlation matrix 3×3 (city/email excluded); pruning drops `x2`; Sobol job completed with weights for `x1/x2/x3` (3 features, 2 excluded) |
+| Live Design | 10-point Latin-hypercube plan + GP-LCB candidate from 3 pasted observations (Matern ν=2.5, minimise) |
+
+### Deliberate non-goals for P1
+
+- No page-level component tests or E2E browser tests (P8.1/P8.2).
+- No charts in the EDA tabs — tables carry the measured values (Recharts is used by the Pareto
+  and diagnostic pages in later phases).
+- No categorical factors, constraints or multi-objective Experiment Design.
+- No persistent gate-event log: gate evaluation is synchronous on the Quality Gates page, so
+  the Dashboard's "Recent compilation & gate events" card shows search/compilation jobs and
+  says gate events are not persisted.
+- No dedicated serving-pin storage (P6.2).
+
+### Honest gaps
+
+- Sensitivity over a partition requires a numeric target; a text label must be encoded via
+  `POST /api/datasets/{task}/encode-target` first (the UI shows the 422 reason).
+- The Distributions tab reads the tier-1 missingness summaries rather than a separate
+  distribution block; richer per-column shape statistics stay in the EDA payload/report.
+- PII scanning is pattern-based and advisory, not identity verification, and scans only the
+  first `max_scan_rows` rows.
+- Fingerprints shown are the partition `sha256` digest; the old `fingerprint` key is read as a
+  fallback for older records.

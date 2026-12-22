@@ -5,9 +5,12 @@
 
 import { get, post, put, requestBlob, requestForm, requestText } from "./client";
 import type {
+  EncodeTargetRequest,
+  EncodingPreviewResponse,
   PartitionInfo,
   PartitionPreview,
   PreflightReport,
+  SensitiveScanReport,
   TaskDescription,
   TaskConfig,
   TransformRequest,
@@ -89,6 +92,33 @@ export const clipOutliers = (taskName: string, body: TransformRequest) =>
 
 export const deduplicatePartition = (taskName: string, body: TransformRequest) =>
   post<TransformResponse>(`/api/datasets/${seg(taskName)}/deduplicate`, body);
+
+/** Encode a categorical/binary target into integers as a new immutable partition. */
+export const encodeTarget = (taskName: string, body: EncodeTargetRequest) =>
+  post<TransformResponse>(`/api/datasets/${seg(taskName)}/encode-target`, body);
+
+/** PII-like column-name and value-pattern scan (counts only, never cell values). */
+export const sensitiveScan = (taskName: string, partition: string, maxScanRows = 1000) =>
+  get<SensitiveScanReport>(`/api/datasets/${seg(taskName)}/${seg(partition)}/sensitive-scan`, {
+    query: { max_scan_rows: maxScanRows },
+  });
+
+/** Preview the fold-local feature encoding (width matters for FHE circuits). */
+export const encodingPreview = (
+  taskName: string,
+  partition: string,
+  params: { sample_rows?: number; max_outputs?: number } = {},
+) =>
+  get<EncodingPreviewResponse>(
+    `/api/datasets/${seg(taskName)}/${seg(partition)}/encoding-preview`,
+    { query: { sample_rows: params.sample_rows, max_outputs: params.max_outputs } },
+  );
+
+/** Descriptive duplicate-row analysis (no writes). */
+export const duplicateAnalysis = (taskName: string, partition: string, maxRows = 20000) =>
+  get<Record<string, unknown>>(`/api/datasets/${seg(taskName)}/${seg(partition)}/duplicates`, {
+    query: { max_rows: maxRows },
+  });
 
 export const edaReport = (taskName: string, partition: string, params: EDAParams = {}) =>
   get<{ markdown: string; payload: Record<string, unknown> }>(

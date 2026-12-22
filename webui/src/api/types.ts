@@ -205,6 +205,7 @@ export interface PartitionInfo {
   name: string;
   rows: number;
   columns: string[];
+  sha256?: string | null;
   fingerprint?: string | null;
   target?: string | null;
   owner?: string | null;
@@ -242,6 +243,53 @@ export interface TransformRequest {
 
 export interface TransformResponse extends PartitionInfo {
   transform: Record<string, unknown>;
+}
+
+export interface SensitiveValueFinding {
+  column: string;
+  pattern_counts: Record<string, number>;
+  scanned_values: number;
+}
+
+export interface SensitiveScanReport {
+  pii_columns: string[];
+  sensitive_columns: string[];
+  value_findings: SensitiveValueFinding[];
+  value_scan: { rows_scanned: number; row_limit: number; truncated: boolean };
+  warnings: string[];
+}
+
+export interface EncodeTargetRequest {
+  partition: string;
+  new_partition: string;
+  method: "binary" | "ordinal";
+  target?: string | null;
+}
+
+export interface EncodingPreviewColumn {
+  column: string;
+  dtype: string;
+  kind: string;
+  encoding: string;
+  cardinality: number;
+  missing: number;
+  output_feature_count: number;
+  output_columns: string[];
+  output_columns_truncated: number;
+  high_cardinality: boolean;
+}
+
+export interface EncodingPreviewResponse {
+  input_features: string[];
+  input_feature_count: number;
+  output_features: string[];
+  output_feature_count: number;
+  shown_output_features: string[];
+  preview: Array<Record<string, unknown>>;
+  per_column: EncodingPreviewColumn[];
+  sampled: boolean;
+  sample_rows: number;
+  notes: string[];
 }
 
 export interface PreflightMessage {
@@ -685,4 +733,61 @@ export interface LatinHypercubeResponse {
 export interface SuggestNextResponse {
   columns: string[];
   result: Record<string, unknown>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dataset-level feature analysis                                      */
+/* ------------------------------------------------------------------ */
+
+export interface SensitivityRunRequest {
+  partition?: string;
+  method?: "sobol" | "morris" | "delta-mmnt" | string;
+  n_features_to_select?: number;
+  num_smpl?: number;
+  max_rows?: number;
+}
+
+export interface SensitivitySubmission {
+  job_id: string;
+  status: JobStatus;
+  kind: string;
+}
+
+export interface SensitivityResult {
+  method: string;
+  estimator?: string | null;
+  partition: string;
+  target: string;
+  feature_columns: string[];
+  excluded_feature_names: string[];
+  row_count: number;
+  num_smpl: number;
+  n_features_to_select: number;
+  top_feature_indices: number[];
+  top_feature_names: string[];
+  weights: Array<number | null>;
+  interpretation?: Record<string, unknown>;
+}
+
+export interface CorrelationThresholdResponse {
+  threshold: number;
+  partition: string;
+  feature_columns: string[];
+  kept_feature_names: string[];
+  dropped_feature_names: string[];
+  excluded_feature_names: string[];
+  row_count: number;
+  interpretation?: Record<string, unknown>;
+}
+
+export interface CorrelationMatrixResponse {
+  task_name: string;
+  partition: string;
+  kind: string;
+  labels: string[];
+  columns: string[];
+  values: Array<Array<number | null>>;
+  excluded_feature_names: string[];
+  row_count: number;
+  interpretation?: Record<string, unknown>;
 }

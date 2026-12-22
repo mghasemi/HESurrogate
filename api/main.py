@@ -72,6 +72,7 @@ from .routers import legacy
 from .routers import projects as projects_router
 from .routers import registry as registry_router
 from .routers import reports as reports_router
+from .routers import sensitivity as sensitivity_router
 from .routers import tasks as tasks_router
 from .safety import UnsafeName
 
@@ -451,6 +452,7 @@ def create_app(
     app.include_router(health_router.router)
     app.include_router(auth_router.router)
     app.include_router(datasets_router.router)
+    app.include_router(sensitivity_router.router)
     app.include_router(design_router.router)
     app.include_router(experiments_router.router)
     app.include_router(compilation_router.router)

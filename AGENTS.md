@@ -326,6 +326,15 @@ the Docs.
     base/key storage (`hesurrogate_api_base` / `hesurrogate_api_key`), standard-envelope
     `ApiError`, toast/banner store, job WebSocket stream. Vitest+jsdom added: 39 unit
     tests pass; build/lint clean.
+  * **P1 — complete (P1.1–P1.4).** Dashboard (KPI cards, getting-started checklist, serving
+    aliases, recent compilation jobs), Datasets (drag-drop upload with 413 handling, preview,
+    target/ignored columns, PII scan, label encoding into a new partition), Data Preprocessing
+    (6 URL-synced tabs, EDA tiers, drift KS/PSI, report downloads, immutable impute/clip/dedup
+    transforms, encoding-width advisory) and Feature Analysis + Experiment Design (SensAprx
+    Sobol/Morris/delta job, correlation pruning/matrix, Latin-hypercube + GP-LCB). New API
+    routes: `sensitive-scan`, `encode-target`, `encoding-preview`, `duplicates`,
+    `/api/sensitivity/*`. Measured: 367 fast-tier tests (+11), `npm run build` clean, live pages
+    rendered with 0 error notes. Design + numbers: `docs/webui-design.md` P1.
   * **P0.3 — complete.** `webui/src/layout/`: auth gate (`auth.tsx`, `Login.tsx`),
     shell + grouped sidebar (6 groups / 17 routes as lazy placeholder pages), top bar
     (task picker persisted in `hesurrogate_task`, `N jobs active` 4 s poll, serving pill
