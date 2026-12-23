@@ -28,6 +28,7 @@ from starlette.responses import Response
 
 from hesurrogate.bundle.he_bundle import manifest_path, verify_he_bundle
 from hesurrogate.bundle.registry import HEModelRegistry
+from hesurrogate.federation.dp import dp_label
 
 from ..config import settings
 from ..deps import not_found, resolve_bundle, task_access
@@ -213,6 +214,12 @@ def run_config(task_name: str, version: str) -> dict[str, Any]:
         "calibration": (document.get("data") or {}).get("calibration")
         or fhe.get("calibration"),
         "dataset_fingerprint": (document.get("data") or {}).get("dataset_fingerprint"),
+        "federation": configuration.get("federation"),
+        "differential_privacy": dp_label(
+            (configuration.get("federation") or {}).get("dp")
+            if isinstance(configuration.get("federation"), dict)
+            else None
+        ),
         "hardware": document.get("hardware"),
         "artifacts": _artifacts(document),
         "api": document.get("api"),
@@ -239,6 +246,12 @@ def bundle_report(task_name: str, version: str) -> Response:
         f"- Estimator: `{configuration.get('estimator')}`",
         f"- Manifest schema: {document.get('schema_version')}",
         f"- Manifest digest: `{document.get('manifest_digest')}`",
+        "- Differential privacy: "
+        + dp_label(
+            (configuration.get("federation") or {}).get("dp")
+            if isinstance(configuration.get("federation"), dict)
+            else None
+        ),
         "",
         "## FHE configuration",
         "",

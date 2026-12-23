@@ -30,7 +30,7 @@ router = APIRouter(
 )
 
 #: Subprocess error classes that mean "the request was impossible", not "the run failed".
-_REFUSALS = {"AggregationError", "ModelCardError", "FHEInputError", "ValueError"}
+_REFUSALS = {"AggregationError", "ModelCardError", "FHEInputError", "DpError", "ValueError"}
 
 
 class PreprocessorPolicy(BaseModel):
@@ -47,6 +47,21 @@ class PreprocessorPolicy(BaseModel):
     source_version: str | None = None
 
 
+class DpPolicy(BaseModel):
+    """Opt-in one-shot Gaussian DP for the released averaged parameters (plan F3).
+
+    Off by default; ``enabled`` without ``epsilon`` is refused. ``delta`` defaults to
+    ``1e-5`` and ``clip_norm`` to ``1.0``; both are validated by the aggregator
+    (``delta < min(0.1, 1/n_parties)``). ``seed`` is for tests; production uses OS entropy.
+    """
+
+    enabled: bool = False
+    epsilon: float | None = None
+    delta: float = 1e-5
+    clip_norm: float = 1.0
+    seed: int | None = None
+
+
 class AggregateRequest(BaseModel):
     """Request body for ``POST /api/federation/{task}/aggregate``."""
 
@@ -54,6 +69,7 @@ class AggregateRequest(BaseModel):
     import_ids: list[str] | None = None
     weights: dict[str, float] | None = None
     preprocessor: PreprocessorPolicy = Field(default_factory=PreprocessorPolicy)
+    dp: DpPolicy = Field(default_factory=DpPolicy)
     n_bits: int = Field(default=4, ge=2, le=8)
     partition: str = "train"
 
@@ -167,6 +183,12 @@ async def aggregate(
                 f"unknown federation imports for task {task_name!r}: {missing}"
             )
     if len(import_ids) < 2:
+        if body.dp.enabled:
+            raise unprocessable(
+                "DP-enabled aggregation needs at least two parties; "
+                f"task {task_name!r} has {len(import_ids)} selected",
+                reason="dp-single-party",
+            )
         raise HTTPException(
             status_code=409,
             detail=(
@@ -182,6 +204,7 @@ async def aggregate(
         "strategy": body.strategy,
         "weights": body.weights,
         "preprocessor": body.preprocessor.model_dump(),
+        "dp": body.dp.model_dump(),
         "n_bits": int(body.n_bits),
         "partition": body.partition,
         "requested_by": principal.username,

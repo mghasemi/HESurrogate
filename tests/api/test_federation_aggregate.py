@@ -187,6 +187,12 @@ def test_aggregate_mean_creates_a_draft_and_compiles_through_bundle_route(client
     assert bundle.federation == on_disk
     assert bundle.feature_schema["n_features_client"] == 4
     assert result["metrics"]["metrics_mode"] in ("clear", "simulate")
+    run_config = client.get(f"/api/bundles/{task}/v1/run-config").json()
+    assert run_config["federation"] == on_disk
+    assert run_config["differential_privacy"] == "DP: none"
+    report = client.get(f"/api/bundles/{task}/v1/report.md")
+    assert report.status_code == 200
+    assert "Differential privacy: DP: none" in report.text
 
     # Unknown aggregation id is a 404 before any job exists.
     missing = client.post(
@@ -484,3 +490,121 @@ def test_verify_federation_block_checks_structure():
         verify_federation_block({**valid, "n_bits": 0})
     with pytest.raises(HEBundleIntegrityError, match="dp"):
         verify_federation_block({**valid, "dp": "maybe"})
+
+
+def test_dp_aggregation_records_block_compiles_and_surfaces_label(client, tmp_path):
+    task, _import_ids, _estimators, _X, _y = _setup_task(client, tmp_path)
+    dp_request = {
+        "enabled": True,
+        "epsilon": 1.0,
+        "delta": 1e-5,
+        "clip_norm": 1.0,
+        "seed": 7,
+    }
+    response = client.post(
+        f"/api/federation/{task}/aggregate",
+        json={
+            "strategy": "mean",
+            "preprocessor": {"kind": "identity"},
+            "dp": dp_request,
+        },
+    )
+    assert response.status_code == 201, response.text
+    draft = response.json()
+    block = draft["dp"]
+    assert block["mechanism"] == "gaussian"
+    assert block["accountant"] == "analytic-gaussian"
+    assert block["epsilon"] == 1.0
+    assert block["delta"] == 1e-5
+    assert block["clip_norm"] == 1.0
+    assert block["n_parties"] == 2
+    assert block["sensitivity"] == pytest.approx(1.0)
+    assert block["sigma"] > 0
+    assert block["seed"] == 7
+    assert block["check"]["delta_le_requested"] is True
+
+    directory = (
+        settings.task_federation_dir(task, kind="aggregations") / draft["aggregation_id"]
+    )
+    on_disk = json.loads((directory / "federation.json").read_text(encoding="utf-8"))
+    assert on_disk["dp"] == block
+    assert client.get(f"/api/federation/{task}/aggregations/{draft['aggregation_id']}").json()[
+        "dp"
+    ] == block
+
+    submitted = client.post(
+        f"/api/bundles/{task}/v1/compile",
+        json={
+            "federation_aggregation": draft["aggregation_id"],
+            "partition": "train",
+            "calibration_partition": "calibration",
+            "n_verify_samples": 3,
+        },
+    )
+    assert submitted.status_code == 202, submitted.text
+    record = _wait(client, task, submitted.json()["job_id"])
+    assert record["status"] == "completed", record.get("error")
+    result = record["result"]
+    assert result["passed"] is True, result.get("stage")
+    assert result["verified"] is True
+
+    registry = HEModelRegistry(settings.registry_dir)
+    bundle_path = registry.bundle_path(task, "v1")
+    verify_he_bundle(bundle_path)
+    manifest = json.loads(manifest_path(bundle_path).read_text(encoding="utf-8"))
+    assert manifest["configuration"]["federation"]["dp"] == block
+    assert any("differential privacy" in gap.lower() for gap in manifest["known_gaps"])
+
+    label = "DP: ε=1.0, δ=1e-05"
+    run_config = client.get(f"/api/bundles/{task}/v1/run-config").json()
+    assert run_config["differential_privacy"] == label
+    report = client.get(f"/api/bundles/{task}/v1/report.md")
+    assert report.status_code == 200
+    assert f"Differential privacy: {label}" in report.text
+
+    gates = client.post(f"/api/gates/{task}/v1/evaluate", json={"partition": "train"})
+    assert gates.status_code == 200, gates.text
+    assert gates.json()["differential_privacy"] == label
+
+
+def test_dp_refusals_via_api(client, tmp_path):
+    task, import_ids, _estimators, _X, _y = _setup_task(client, tmp_path)
+    base_dp = {"enabled": True, "epsilon": 1.0, "delta": 1e-5, "clip_norm": 1.0, "seed": 0}
+    cases = [
+        (
+            {"strategy": "mean", "dp": {**base_dp, "epsilon": None}},
+            "dp.epsilon is missing",
+        ),
+        (
+            {"strategy": "mean", "dp": {**base_dp, "epsilon": 0.0}},
+            "dp.epsilon must be finite and positive",
+        ),
+        (
+            {"strategy": "mean", "dp": {**base_dp, "delta": 0.2}},
+            "must be < 0.1",
+        ),
+        (
+            {"strategy": "mean", "dp": {**base_dp, "clip_norm": 0.0}},
+            "dp.clip_norm must be finite and positive",
+        ),
+    ]
+    for body, needle in cases:
+        response = client.post(f"/api/federation/{task}/aggregate", json=body)
+        assert response.status_code == 422, (body, response.text)
+        assert needle in response.json()["detail"]
+
+    single = client.post(
+        f"/api/federation/{task}/aggregate",
+        json={"strategy": "mean", "import_ids": import_ids[:1], "dp": base_dp},
+    )
+    assert single.status_code == 422
+    assert single.headers.get("X-Reason") == "dp-single-party"
+
+    tree_task, _ids, _estimators, _X, _y = _setup_task(client, tmp_path, kind="tree")
+    forest = client.post(
+        f"/api/federation/{tree_task}/aggregate",
+        json={"strategy": "forest_union", "dp": base_dp},
+    )
+    assert forest.status_code == 422
+    assert "forest_union" in forest.json()["detail"]
+    assert client.get(f"/api/federation/{task}/aggregations").json()["count"] == 0

@@ -208,6 +208,7 @@ def _encrypted_sanity(bundle, X, *, rows: int, tolerance: float) -> dict[str, An
 def _gates(payload: dict[str, Any]) -> dict[str, Any]:
     from hesurrogate.bundle.he_bundle import verify_he_bundle
     from hesurrogate.bundle.registry import HEModelRegistry
+    from hesurrogate.federation.dp import dp_label
 
     from .config import settings
 
@@ -299,6 +300,8 @@ def _gates(payload: dict[str, Any]) -> dict[str, Any]:
             }
         )
     failed = [item["gate"] for item in verdicts if not item["passed"]]
+    federation_block = getattr(bundle, "federation", None) or {}
+    dp_block = federation_block.get("dp") if isinstance(federation_block, dict) else None
     return {
         "task_name": task_name,
         "version": version,
@@ -307,6 +310,7 @@ def _gates(payload: dict[str, Any]) -> dict[str, Any]:
         "passed": not failed,
         "failed_gates": failed,
         "gates": verdicts,
+        "differential_privacy": dp_label(dp_block),
         "circuit_provenance": provenance_record,
         "mode": "simulate+execute" if payload.get("require_encrypted_sanity") else "simulate",
         "note": (

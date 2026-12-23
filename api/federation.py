@@ -36,6 +36,7 @@ from hesurrogate.federation import (
     ModelCardError,
     card_to_fhe_estimator,
     check_preprocessor_match,
+    dp_label,
     identity_preprocessor_sha256,
     load_model_card,
     load_model_card_bytes,
@@ -467,17 +468,18 @@ def aggregation_job(payload: dict[str, Any]) -> dict[str, Any]:
     except FHEInputError as error:
         raise AggregationError(str(error)) from error
     policy = _preprocessor_policy_payload(payload.get("preprocessor"))
-    steps, preprocessor_pipeline, digest, policy_record, Xt = _resolve_preprocessor(
-        task_name, policy, cards, X, features
-    )
-    declarations = check_preprocessor_match(cards, preprocessor_sha256=digest)
-
     aggregator = FederatedAggregator(
         cards,
         strategy=str(payload.get("strategy") or "mean"),
         weights=payload.get("weights"),
+        dp=payload.get("dp"),
     )
+    steps, preprocessor_pipeline, digest, policy_record, Xt = _resolve_preprocessor(
+        task_name, policy, cards, X, features
+    )
+    declarations = check_preprocessor_match(cards, preprocessor_sha256=digest)
     result = aggregator.aggregate()
+    dp_value: Any = result.dp if result.dp is not None else "none"
 
     by_party = {party["party_id"]: party for party in parties}
     ordered_parties: list[dict[str, Any]] = []
@@ -538,7 +540,7 @@ def aggregation_job(payload: dict[str, Any]) -> dict[str, Any]:
             "preprocessor_policy": policy_record,
             "preprocessor_sha256": digest,
             "preprocessor_declarations": declarations,
-            "dp": "none",
+            "dp": dp_value,
             "n_bits": n_bits,
             "partition": {
                 "name": partition,
@@ -570,7 +572,7 @@ def aggregation_job(payload: dict[str, Any]) -> dict[str, Any]:
         "schema_sha256": result.schema_sha256,
         "preprocessor_sha256": digest,
         "preprocessor_policy": policy_record,
-        "dp": "none",
+        "dp": dp_value,
         "n_bits": n_bits,
         "aggregated_model": result.card.describe(),
         "federation": block,
@@ -697,6 +699,15 @@ def compile_aggregation(
             "scores are simulated (fhe='simulate'); encrypted execution is a separate claim",
             "federated aggregation: party model parameters were merged in plaintext by the "
             "coordinator",
+            *(
+                [
+                    "differential privacy was applied at the aggregation boundary "
+                    f"({dp_label(document.get('dp'))}); it protects the released averaged "
+                    "parameters only (not per-row local DP, not DP-SGD)"
+                ]
+                if isinstance(document.get("dp"), dict)
+                else []
+            ),
             f"calibration partition: {calibration_meta.get('partition')}",
         ],
         federation=document,
