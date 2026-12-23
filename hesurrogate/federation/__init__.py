@@ -6,6 +6,17 @@ them (see :mod:`hesurrogate.federation.adapters`).
 """
 
 from .adapters import card_to_estimator, card_to_fhe_estimator, export_model_card
+from .aggregate import (
+    PREPROCESSOR_SCHEME,
+    STRATEGIES,
+    AggregationError,
+    AggregationResult,
+    FederatedAggregator,
+    check_preprocessor_match,
+    identity_preprocessor_sha256,
+    preprocessor_sha256,
+    schema_sha256,
+)
 from .model_card import (
     DEFAULT_MAX_BYTES,
     FAMILIES,
@@ -35,4 +46,13 @@ __all__ = [
     "export_model_card",
     "card_to_estimator",
     "card_to_fhe_estimator",
+    "AggregationError",
+    "AggregationResult",
+    "FederatedAggregator",
+    "STRATEGIES",
+    "PREPROCESSOR_SCHEME",
+    "schema_sha256",
+    "identity_preprocessor_sha256",
+    "preprocessor_sha256",
+    "check_preprocessor_match",
 ]
