@@ -175,6 +175,76 @@ Tests: `tests/federation/test_model_card.py` (13), `tests/federation/test_adapte
 one `fhe_compile` for the linear compile path), `tests/api/test_federation_imports.py` (5).
 Fast tier 434 → **459**, Tier-2 14 → **15**, total 474 collected.
 
+## F2 — aggregation, preprocessor policy and bundle hand-off
+
+**What landed.** `hesurrogate/federation/aggregate.py` (`FederatedAggregator`,
+`AggregationResult`, `schema_sha256`, `identity_preprocessor_sha256`,
+`preprocessor_sha256`, `check_preprocessor_match`), `hesurrogate/bundle/he_bundle.py`
+(`HEModelBundle.federation` → manifest `configuration.federation`,
+`verify_federation_block`), `api/federation.py` (`aggregation_job`,
+`compile_aggregation`, draft storage under `federation/<task>/aggregations/<id>/`) and the
+routes in `api/routers/federation.py`:
+
+- `POST /api/federation/{task}/aggregate` — body `strategy` (`mean` / `sample_weighted` /
+  `forest_union`), optional `import_ids` (default all stored imports), `weights` keyed by
+  `party_id` for `sample_weighted`, `preprocessor` policy, `n_bits` (2–8), `partition`
+  (default `train`). Runs in a spawned child process main thread (Concrete tracing); returns
+  the draft record (201). Fewer than two imports → 409; unknown import → 404; schema /
+  preprocessor / weights / family refusals → 422 with the reason in the detail.
+- `GET /api/federation/{task}/aggregations` and `GET .../aggregations/{aggregation_id}`.
+- Draft directory: `federation.json` (the provenance block: strategy, parties with
+  `import_id` + `import_sha256` + normalised `weight`, `schema_sha256`, feature schema,
+  preprocessor policy + `preprocessor_sha256`, `dp: "none"`, `n_bits`, quantisation partition
+  + sha, `aggregated_modelcard_sha256`, aggregated model summary, code version, timestamp,
+  requester) + `aggregated.modelcard` (the merged card) + `preprocessor.joblib` (the shared
+  client preprocessor record). A refused aggregation writes nothing.
+- **Compile hand-off uses the existing bundle route**: `POST /api/bundles/{task}/{version}/compile`
+  now accepts `federation_aggregation=<aggregation_id>`. It validates the draft exists
+  (404) and the version is free (422), then runs the normal `FHECompilerStage` →
+  `HEModelBundle` → `HEModelRegistry.register` flow with `configuration.federation` set to
+  the draft document; `verify_he_bundle` checks the block structurally
+  (`verify_federation_block`: required fields, party import hashes, digest shapes, DP marker)
+  but never requires the original imports to still exist — the block is immutable provenance.
+
+**Aggregation semantics (measured by tests).**
+- `mean` of two linear cards equals the manual coefficient/intercept average and reproduces
+  a manually averaged logistic model (`predict` exact, `predict_proba` atol 1e-12).
+  Cards are processed in `party_id` order and no RNG is used; reversing the input order gives
+  identical arrays and party order.
+- `sample_weighted` normalises declared weights (1:3 → 0.25/0.75) and refuses missing/extra/
+  non-positive/NaN weights; weights supplied to `mean` are refused.
+- Schema gate: differing `feature_names` (order or names) or `dtypes` refuse with the
+  differing parties listed; feature width is part of that gate so a tree union cannot mix
+  feature spaces. Task, class labels and parameter shapes are checked too.
+- `forest_union` concatenates trees (depths may differ); the aggregated model is a scikit
+  `RandomForest*` whose `predict_proba` equals the mean of the party trees' probabilities.
+  On a separable 2-feature problem the union compiles at `n_bits=4` and simulated labels
+  equal the float union's labels (one `fhe_compile` test).
+- `torch_state` mean works in the core (identical `Sequential` architecture, parameter mean
+  equals a manually averaged module). **Gap:** the API draft still goes through
+  `card_to_fhe_estimator`, which refuses `torch_state` — compiling an aggregated torch card
+  needs the neural adapter integration, deliberately deferred.
+
+**Preprocessor policy (never fitted on party data).** Three coordinator policies:
+- `identity`: no transform (`FunctionTransformer`); digest `identity_preprocessor_sha256(names, dtypes)`.
+- `fit`: fit `StandardScaler`/`MinMaxScaler` once on a coordinator-owned partition;
+  digest `preprocessor_sha256(transformer)` = SHA-256 over
+  `b"hesurrogate-federation-preprocessor-v1:fitted:<Class>:" + pickle.dumps(obj, protocol=4)`.
+- `supplied`: reuse the `preprocessor.joblib` of an existing registered bundle named by
+  `source_version`; digest is `preprocessor_sha256(pipeline)` of the stored sklearn
+  `Pipeline`. **Rejected:** a generic joblib upload route — unpickling untrusted joblib is
+  exactly what F1 forbids, and a coordinator that already holds a fitted joblib can load it
+  through the library/core API instead.
+Any card whose non-null `preprocessor_sha256` differs from the chosen digest refuses the
+aggregation (422, naming the party and both digests); cards with `preprocessor_sha256: null`
+are accepted and listed under `preprocessor_declarations.undeclared`. Coordinator partition
+columns must match the card feature schema in order.
+
+**Tests.** `tests/federation/test_aggregate.py` (10, one `fhe_compile`) and
+`tests/api/test_federation_aggregate.py` (6: draft + compile hand-off, sample-weighted + fit
+policy, supplied policy, refusal matrix, forest union draft, federation-block verification).
+Fast tier 459 → **474**, Tier-2 15 → **16**, total 490 collected.
+
 ## Deliberate non-goals
 
 - No training on encrypted data, no DP-SGD, no local DP, no secure aggregation, no threshold or
@@ -186,8 +256,11 @@ Fast tier 434 → **459**, Tier-2 14 → **15**, total 474 collected.
 
 ## Honest gaps
 
-- F2–F6 are not implemented yet. The aggregation, DP, CLI, UI and benchmark phases are
-  specified in the plan and tracked in Vikunja project 45; F1 above is the current boundary.
+- F3–F6 are not implemented yet. DP, the client CLI, the UI and benchmark phases are
+  specified in the plan and tracked in Vikunja project 45; F0–F2 above are the current
+  boundary.
+- Aggregated `torch_state` cards exist in the core but cannot compile through the API draft
+  yet (`card_to_fhe_estimator` supports linear/tree only).
 - Brevitas adapters cannot be persisted (`UpdateStateDictImpl` in Brevitas 0.10.2), so
   `torch_state` cards cover plain modules / state dicts only for now.
 - DP over trees, repeated releases and training are out of scope; the F3 mechanism protects one

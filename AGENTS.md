@@ -81,9 +81,9 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-23, measured on the dev host): **459** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute"`), **15** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **474** collected; plus **76** Vitest tests (12 files) in `webui/`.
+Current suite size (2026-12-23, measured on the dev host): **474** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute"`), **16** Tier-2 tests
+(`fhe_compile`/`fhe_execute`), **490** collected; plus **76** Vitest tests (12 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -490,7 +490,7 @@ the Docs.
   snapshot `benchmarks/api_cohort.json` (`benchmarks/api_cohort.py`). Known limits:
   same-task cohorts only (cross-task refs deferred), joint pairwise p-values uncorrected,
   two-column composite keys only, no fuzzy/probabilistic linkage, PDF needs LuaLaTeX.
-- **Federation plan (Vikunja project 45) — F0 and F1 complete; F2–F6 open.**
+- **Federation plan (Vikunja project 45) — F0–F2 complete; F3–F6 open.**
   `hesurrogate_federation_implementation_plan.md` (repo root, git-ignored) specifies the
   multi-client ecosystem: restricted `.modelcard` import (JSON + `.npz`, no pickle),
   plaintext aggregation (`mean`/`forest_union`), opt-in one-shot Gaussian DP on released
@@ -511,6 +511,17 @@ the Docs.
   storage under `federation/<task>/imports/<id>/` with `upload.json`, caps
   `HESURROGATE_MAX_MODELCARD_MB=64` / `HESURROGATE_MAX_IMPORTS_PER_TASK=32`). Tests:
   `tests/federation/` (21) + `tests/api/test_federation_imports.py` (5).
+  **F2** landed `hesurrogate/federation/aggregate.py` (`FederatedAggregator` with
+  `mean`/`sample_weighted`/`forest_union`, schema gate, deterministic party order;
+  preprocessor digest helpers + `check_preprocessor_match`), `HEModelBundle.federation`
+  → manifest `configuration.federation` + `verify_federation_block`, and
+  `POST /api/federation/{task}/aggregate` (draft under `federation/<task>/aggregations/<id>/`
+  with `federation.json`/`aggregated.modelcard`/`preprocessor.joblib`; preprocessor policy
+  `identity`/`fit`/`supplied`), `GET .../aggregations[/{id}]`; compile hand-off is the
+  existing bundle compile route with `federation_aggregation=<id>`. Tests:
+  `tests/federation/test_aggregate.py` (10, one `fhe_compile`) +
+  `tests/api/test_federation_aggregate.py` (6). Known gap: aggregated `torch_state` cards
+  exist in core but the API draft cannot compile them yet.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
