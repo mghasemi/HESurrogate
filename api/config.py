@@ -127,10 +127,17 @@ class Settings:
         #: megabytes, so the default is generous; the cap exists so a malformed body cannot
         #: exhaust the process.
         self.max_evaluation_key_mb = _int_env("HESURROGATE_MAX_EVAL_KEY_MB", 512)
+
         #: How many keys one user may hold per (task, version). A client re-keys rarely.
         self.max_keys_per_task = _int_env("HESURROGATE_MAX_KEYS_PER_TASK", 8)
         #: Hours a stored key stays usable; ``0`` disables expiry (development only).
         self.key_ttl_hours = _optional_int_env("HESURROGATE_KEY_TTL_HOURS", 24)
+
+        # -- federation imports (plan F1.3) --------------------------------
+        #: Largest accepted ``.modelcard`` archive and its declared array payload (MB).
+        self.max_modelcard_mb = _int_env("HESURROGATE_MAX_MODELCARD_MB", 64)
+        #: How many imported model cards one task may hold.
+        self.max_imports_per_task = _int_env("HESURROGATE_MAX_IMPORTS_PER_TASK", 32)
 
         # -- job runtime budget -------------------------------------------
         #: Where a job runs. ``process`` runs each heavy job in a child process
@@ -229,6 +236,19 @@ class Settings:
         return self.root / "projects"
 
     @property
+    def federation_dir(self):
+        """Federation imports and aggregation artefacts (``federation/<task>/...``)."""
+        return self.root / "federation"
+
+    def task_federation_dir(self, task_name, *, kind="imports"):
+        """Directory holding one task's federation ``imports`` (or future artefacts)."""
+        return (
+            self.federation_dir
+            / safe_segment(task_name, "task name")
+            / safe_segment(kind, "federation kind")
+        )
+
+    @property
     def settings_dir(self):
         return self.root / "settings"
 
@@ -250,6 +270,7 @@ class Settings:
             self.reports_dir,
             self.projects_dir,
             self.settings_dir,
+            self.federation_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
         self._prune_import_staging()

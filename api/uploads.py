@@ -28,15 +28,19 @@ def max_upload_bytes() -> int:
     return int(settings.max_upload_mb) * 1024 * 1024
 
 
-async def read_upload(file, *, label: str = "upload") -> bytes:
+async def read_upload(file, *, label: str = "upload", limit_bytes: int | None = None) -> bytes:
     """Read an ``UploadFile`` completely, refusing a body above the cap.
 
-    :raises HTTPException: 413 when the accumulated size exceeds
-        ``settings.max_upload_mb``. The message names the limit, the label
-        (e.g. "dataset CSV") and the environment variable, so the caller can fix
-        the deployment rather than guess.
+    Args:
+        file: Starlette ``UploadFile``.
+        label: Human description used in the 413 message (e.g. "dataset CSV").
+        limit_bytes: Per-endpoint cap overriding ``settings.max_upload_mb`` — used by the
+            federation import route for ``HESURROGATE_MAX_MODELCARD_MB``.
+
+    :raises HTTPException: 413 when the accumulated size exceeds the cap. The message names
+        the limit and the label, so the caller can fix the deployment rather than guess.
     """
-    limit = max_upload_bytes()
+    limit = int(limit_bytes) if limit_bytes is not None else max_upload_bytes()
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -45,14 +49,17 @@ async def read_upload(file, *, label: str = "upload") -> bytes:
             break
         total += len(chunk)
         if total > limit:
-            raise HTTPException(
-                status_code=413,
-                detail=(
+            if limit_bytes is None:
+                detail = (
                     f"The {label} exceeds the {settings.max_upload_mb} MB upload limit "
                     f"(read at least {total} bytes). "
-                    "Raise HESURROGATE_MAX_UPLOAD_MB on the API process or split the "
-                    "file."
-                ),
-            )
+                    "Raise HESURROGATE_MAX_UPLOAD_MB on the API process or split the file."
+                )
+            else:
+                detail = (
+                    f"The {label} exceeds the {limit}-byte upload limit "
+                    f"(read at least {total} bytes)."
+                )
+            raise HTTPException(status_code=413, detail=detail)
         chunks.append(chunk)
     return b"".join(chunks)
