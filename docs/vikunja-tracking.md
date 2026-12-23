@@ -229,3 +229,59 @@ single-file dashboard now lives at `webui/legacy/index.html` (replaced by the SP
 
 Same rule as above: ids are global, so check `project_id == 44` before writing, and never use
 the per-project `#index`.
+
+## The Federation plan (`hesurrogate_federation_implementation_plan.md`)
+
+The federation / multi-client ecosystem plan is a **fourth** plan and a **fourth** Vikunja
+project. The plan file is repo-root and git-ignored like the first two; it is canonical and the
+task descriptions point at its phase/item numbers. Baseline audit (plan §0): key generation
+(`HEModelClient.generate_keys`, `POST /api/keys/...`), encrypted serving
+(`POST /api/inference/.../predict-fhe`), SDK access and per-row encryption already exist and are
+pinned/maintained; **model import for aggregation, aggregation, DP at aggregation, the client
+CLI / dataset-payload helper, and the federation docs are new**.
+
+| Field | Value |
+| :--- | :--- |
+| Project | **HESurrogate Federation — Multi-Client Models, Keys & DP** |
+| Project id | **45** |
+| Tasks | 33 (7 phase parents + 26 subtasks) |
+| State | open — 0 done (created 2026-12-23) |
+
+| Plan item | Global task id |
+| :--- | ---: |
+| `F0` | 1127 |
+| `F0.1` | 1128 |
+| `F0.2` | 1129 |
+| `F0.3` | 1130 |
+| `F1` | 1131 |
+| `F1.1` | 1132 |
+| `F1.2` | 1133 |
+| `F1.3` | 1134 |
+| `F1.4` | 1135 |
+| `F2` | 1136 |
+| `F2.1` | 1137 |
+| `F2.2` | 1138 |
+| `F2.3` | 1139 |
+| `F3` | 1140 |
+| `F3.1` | 1141 |
+| `F3.2` | 1142 |
+| `F3.3` | 1143 |
+| `F4` | 1144 |
+| `F4.1` | 1145 |
+| `F4.2` | 1146 |
+| `F4.3` | 1147 |
+| `F5` | 1148 |
+| `F5.1` | 1149 |
+| `F5.2` | 1150 |
+| `F5.3` | 1151 |
+| `F5.4` | 1152 |
+| `F6` | 1153 |
+| `F6.1` | 1154 |
+| `F6.2` | 1155 |
+| `F6.3` | 1156 |
+| `F6.4` | 1157 |
+| `F6.5` | 1158 |
+| `F6.6` | 1159 |
+
+Same rule as above: ids are global, so check `project_id == 45` before writing, and never use
+the per-project `#index`.
