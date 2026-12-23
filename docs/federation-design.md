@@ -245,6 +245,59 @@ columns must match the card feature schema in order.
 policy, supplied policy, refusal matrix, forest union draft, federation-block verification).
 Fast tier 459 → **474**, Tier-2 15 → **16**, total 490 collected.
 
+## F3 — minimal opt-in differential privacy at the aggregation boundary
+
+**What landed.** `hesurrogate/federation/dp.py` (`DpError`, `gaussian_delta`,
+`calibrate_gaussian`, `achieved_epsilon`, `report_guarantee`, `clip_parameters`,
+`privatise_average`, `dp_label`), wired into `FederatedAggregator(dp=...)`, the aggregate
+request (`DpPolicy`), provenance, bundle manifest and report/gate surfaces.
+
+**Mechanism (v1, one-shot).** Analytic Gaussian mechanism (Balle & Wang 2018) on the
+released parameter vector for `linear` and `torch_state` averages:
+- each party's parameter arrays (`coef` + `intercept` for linear; every state-dict tensor for
+  torch) are flattened in sorted key order and **jointly clipped to L2 norm `C`**;
+- the weighted average has L2 sensitivity `Δ = 2 C max_i w_i` (uniform `2C/n_parties`);
+- independent `N(0, σ²)` noise is added to every released coordinate with `σ` calibrated by
+  bisection so the analytic Gaussian `δ(ε, σ, Δ) ≤ δ` (minimal `σ` to numerical tolerance);
+- the evaluator (`achieved_epsilon`) inverts `δ(ε, σ, Δ) = δ` back to ε, and the DP block
+  records the achieved check (`delta`, `achieved_epsilon`, `delta_le_requested`).
+
+Measured examples (tests, 2026-12-23): `ε=1.0, δ=1e-5, Δ=1.0 → σ=3.7306` (the classical
+`sqrt(2 ln(1.25/δ))/ε` bound would give ≈4.84, so the analytic calibration is tighter),
+achieved ε = 1.000, `δ(ε, σ)` = 1.0e-5; `ε=0.5, δ=1e-6, Δ=1 → σ=8.0576`; `ε=2.0, δ=1e-5,
+Δ=1.5 → σ=2.9907`. `δ(ε, σ, Δ)` decreases with both `σ` and `ε`; `σ` scales linearly with
+sensitivity. Huge budgets whose required `σ` underflows float precision (e.g. `ε=1e30`) are
+refused rather than returning a meaningless noise scale. Seedable (`seed=`) for tests; the
+default is NumPy's OS-entropy generator (`seed` recorded as `"os_entropy"`).
+
+**API rules (`DpPolicy`: `enabled`, `epsilon`, `delta=1e-5`, `clip_norm=1.0`, `seed`).**
+- default off; provenance records `"dp": "none"` explicitly (never omitted);
+- `forest_union` + DP → 422 ("no DP tree mechanism is implemented in v1");
+- `enabled` without `epsilon` → 422; `epsilon ≤ 0`/non-finite → 422; `delta ≤ 0` → 422;
+  `delta ≥ 0.1` → 422; `delta ≥ 1/n_parties` → 422 (only binds for n > 10 because of the
+  0.1 cap); `clip_norm ≤ 0`/missing → 422; invalid `seed` → 422;
+- single party + DP → 422 with `X-Reason: dp-single-party` (a non-DP single party stays 409);
+- full block recorded in `federation.json` and the bundle manifest
+  `configuration.federation.dp`: `mechanism: "gaussian"`, `accountant: "analytic-gaussian"`,
+  `epsilon`, `delta`, `clip_norm`, `sensitivity`, `sigma`, `n_parties`, `max_weight`,
+  `clipped_parties`, `seed`, `check: {delta, achieved_epsilon, delta_le_requested}`;
+- surfaces: `GET /api/bundles/{task}/{version}/run-config` → `differential_privacy`;
+  `report.md` carries a `Differential privacy: …` line; `/api/gates/.../evaluate` returns
+  `differential_privacy`; the format is `DP: ε=…, δ=…` or `DP: none` (the federated bundle's
+  `known_gaps` also states that DP covered the released parameters only).
+
+**Guarantees and non-guarantees (plan F3.3).** This protects the **released averaged parameter
+vector** against inference about an individual party's contribution under a **single**
+release. It is **not** per-row local DP, **not** DP-SGD, **not** DP trees, and **not** secure
+aggregation: the coordinator still sees every party's model state in plaintext, and local
+training / a party's own model are outside the guarantee. Repeated aggregations are separate
+releases; composition accounting across them is the operator's responsibility in v1.
+
+**Tests.** `tests/federation/test_dp.py` (8), four DP cases added to
+`tests/federation/test_aggregate.py` (now 14, one `fhe_compile`), two DP API cases added to
+`tests/api/test_federation_aggregate.py` (now 8: DP draft + compile + run-config/report/gates
+label, refusal matrix). Fast tier 474 → **488**, Tier-2 16, total 490 → **504** collected.
+
 ## Deliberate non-goals
 
 - No training on encrypted data, no DP-SGD, no local DP, no secure aggregation, no threshold or
@@ -256,11 +309,12 @@ Fast tier 459 → **474**, Tier-2 15 → **16**, total 490 collected.
 
 ## Honest gaps
 
-- F3–F6 are not implemented yet. DP, the client CLI, the UI and benchmark phases are
-  specified in the plan and tracked in Vikunja project 45; F0–F2 above are the current
-  boundary.
+- F4–F6 are not implemented yet. The client CLI, UI and benchmark phases are specified in
+  the plan and tracked in Vikunja project 45; F0–F3 above are the current boundary.
 - Aggregated `torch_state` cards exist in the core but cannot compile through the API draft
   yet (`card_to_fhe_estimator` supports linear/tree only).
+- DP covers one released averaged parameter vector only; repeated releases need the
+  operator to track composition (no accountant across aggregations in v1).
 - Brevitas adapters cannot be persisted (`UpdateStateDictImpl` in Brevitas 0.10.2), so
   `torch_state` cards cover plain modules / state dicts only for now.
 - DP over trees, repeated releases and training are out of scope; the F3 mechanism protects one

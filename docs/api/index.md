@@ -127,6 +127,7 @@ a compiled-concrete wheel.
    hesurrogate.federation.model_card
    hesurrogate.federation.adapters
    hesurrogate.federation.aggregate
+   hesurrogate.federation.dp
 ```
 
 `api/federation.py` and `api/routers/federation.py` (host app, imported via `api.main`) expose

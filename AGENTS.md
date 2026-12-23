@@ -81,9 +81,9 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-23, measured on the dev host): **474** fast-tier tests
+Current suite size (2026-12-23, measured on the dev host): **488** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute"`), **16** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **490** collected; plus **76** Vitest tests (12 files) in `webui/`.
+(`fhe_compile`/`fhe_execute`), **504** collected; plus **76** Vitest tests (12 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -490,7 +490,7 @@ the Docs.
   snapshot `benchmarks/api_cohort.json` (`benchmarks/api_cohort.py`). Known limits:
   same-task cohorts only (cross-task refs deferred), joint pairwise p-values uncorrected,
   two-column composite keys only, no fuzzy/probabilistic linkage, PDF needs LuaLaTeX.
-- **Federation plan (Vikunja project 45) — F0–F2 complete; F3–F6 open.**
+- **Federation plan (Vikunja project 45) — F0–F3 complete; F4–F6 open.**
   `hesurrogate_federation_implementation_plan.md` (repo root, git-ignored) specifies the
   multi-client ecosystem: restricted `.modelcard` import (JSON + `.npz`, no pickle),
   plaintext aggregation (`mean`/`forest_union`), opt-in one-shot Gaussian DP on released
@@ -522,6 +522,18 @@ the Docs.
   `tests/federation/test_aggregate.py` (10, one `fhe_compile`) +
   `tests/api/test_federation_aggregate.py` (6). Known gap: aggregated `torch_state` cards
   exist in core but the API draft cannot compile them yet.
+  **F3** landed `hesurrogate/federation/dp.py` (analytic Gaussian mechanism with log-space
+  CDF, minimal-sigma bisection, achieved-epsilon inverse, joint L2 clipping of parameter
+  arrays, `privatise_average`, `dp_label`), `FederatedAggregator(dp=...)` for linear /
+  torch_state averages (sensitivity `2 C max w_i`), API `DpPolicy` with refusals
+  (`forest_union`+DP, `epsilon<=0`/missing, `delta >= min(0.1, 1/n)`, `clip_norm<=0`,
+  single party + DP 422 `dp-single-party`), and provenance/UI-free surfaces: full DP block
+  in `federation.json` + manifest `configuration.federation.dp`, `differential_privacy`
+  label in run-config, `report.md`, and the gates verdict (`DP: ε=…, δ=…` / `DP: none`).
+  Measured: `ε=1, δ=1e-5, Δ=1 → σ=3.7306`, achieved ε=1.000. Tests: `tests/federation/test_dp.py`
+  (8), `test_aggregate.py` (14, +4 DP), `tests/api/test_federation_aggregate.py` (8, +2 DP).
+  DP covers one released parameter vector only; no DP trees, no DP-SGD, no composition
+  accounting across repeated releases.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

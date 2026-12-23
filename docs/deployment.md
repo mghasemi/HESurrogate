@@ -109,7 +109,7 @@ for path, ops in sorted(schema['paths'].items()):
 | `GET /api/reports/{task}/partitions`, `…/{job_id}`, `…/{job_id}/{filename}` | control | report jobs and generated artifacts |
 | `POST /api/gates/{task}/{version}/evaluate` | control | five named verdicts before promotion |
 | `POST/GET /api/federation/{task}/imports`, `GET/DELETE …/imports/{import_id}` | control | restricted `.modelcard` import (JSON + `.npz`, no pickle); F1 |
-| `POST …/federation/{task}/aggregate`, `GET …/{task}/aggregations[/{id}]` | control | plaintext aggregation draft (`mean`/`sample_weighted`/`forest_union`); compile via `POST /api/bundles/{task}/{version}/compile` with `federation_aggregation=<id>`; F2 |
+| `POST …/federation/{task}/aggregate`, `GET …/{task}/aggregations[/{id}]` | control | plaintext aggregation draft (`mean`/`sample_weighted`/`forest_union`) with optional one-shot Gaussian DP (`dp`); compile via `POST /api/bundles/{task}/{version}/compile` with `federation_aggregation=<id>`; F2/F3 |
 | `GET/POST /api/registry…`, `POST …/{promote,recompile,rollback}`, `POST/DELETE …/aliases…` | control | architecture-gated lifecycle, aliases, rollback |
 | `GET/POST /api/projects…`, `GET/PATCH …/{project_id}`, `POST …/evidence` | control | hypotheses and append-only evidence |
 | `GET /api/models`, `GET /api/models/{task}/{ref}/client-specs` | serving | what this server can serve; the **client-only** archive |
