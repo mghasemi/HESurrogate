@@ -125,13 +125,55 @@ allow_pickle=False)` plus an explicit object-dtype refusal; declared shapes chec
 allocation; per-file SHA-256 checked against `manifest.json`; total size cap
 `HESURROGATE_MAX_MODELCARD_MB` (default 64); zip-slip member names refused.
 
-Array names per family:
+Array names per family (as implemented in `hesurrogate/federation/model_card.py`):
 
-| Family | Arrays |
+| Family | Arrays + hyperparams |
 | :--- | :--- |
-| `linear` | `coef` `(n_outputs, n_features)`, `intercept` `(n_outputs,)`, `classes` `(n_outputs,)` |
-| `tree` | per tree `t<i>.children_left`, `.children_right`, `.feature`, `.threshold`, `.value`, `.n_node_samples`, `.impurity` (structural sklearn tree export) |
-| `torch_state` | one entry per state-dict tensor, named as in the architecture descriptor; plain tensors only (no Brevitas module — P8.1 persistence gap is a named refusal) |
+| `linear` | `coef` `(n_outputs, n_features)` float, `intercept` `(n_outputs,)` float, `classes` for classifiers; `hyperparams.task` = `classifier`/`regressor` |
+| `tree` | per tree `tree.<i>.children_left`, `.children_right`, `.feature` (int64), `.threshold`, `.impurity`, `.weighted_n_node_samples` (float), `.n_node_samples` (int64), `.value` `(n_nodes, n_outputs, n_classes)` (float), plus `classes` for classifiers; `hyperparams` = `task`, `n_trees`, `n_outputs` (v1 single-output) |
+| `torch_state` | one array per state-dict tensor (`0.weight`, `0.bias`, ...) plus `hyperparams.architecture` = list of `{"type": "Linear", "in_features", "out_features", "bias"}` / `{"type": "ReLU"}` entries for a plain `torch.nn.Sequential` (no Brevitas module — P8.1 persistence gap is a named refusal) |
+
+## F1 — restricted model interchange and import
+
+**What landed.** `hesurrogate/federation/` (`model_card.py`, `adapters.py`), `api/federation.py`
+and `api/routers/federation.py` mounted in `api/main.py`:
+
+- `.modelcard` v1 validation: ZIP member allow-list (`modelcard.json`, `arrays.npz`,
+  `manifest.json` only — a `.pkl` member is refused by name), zip-slip member names refused,
+  manifest byte count + SHA-256 per member, `schema_version` required and checked, feature
+  schema (unique non-empty names, numeric dtypes, one dtype per name), family-specific array
+  layout, `NaN/inf` refusal, object arrays refused before `np.load` (`allow_pickle=False`),
+  declared array shapes byte-budgeted **before** any array is allocated, `.npy` headers
+  cross-checked against the declared dtype/shape. `preprocessor_sha256` is null or 64 lowercase
+  hex.
+- Storage: `$HESURROGATE_API_HOME/federation/<task>/imports/<import_id>/` holds the validated
+  archive unpacked (`modelcard.json`, `arrays.npz`, `manifest.json`) plus `upload.json`
+  (uploader, time, archive SHA-256, bytes, original filename). Staging directory then
+  `os.replace`; a refused upload leaves nothing on disk. Caps:
+  `HESURROGATE_MAX_MODELCARD_MB=64` (streamed 413), `HESURROGATE_MAX_IMPORTS_PER_TASK=32`
+  (409). Routes: `POST/GET /api/federation/{task}/imports`,
+  `GET/DELETE /api/federation/{task}/imports/{import_id}`; task ACL via `task_access`
+  (viewer reads, editor writes; a stranger gets 404, not 403); audit events
+  `federation.import` / `federation.import.delete`.
+- Adapters: `linear` (coef/intercept/classes), `tree` (structural node arrays for a single
+  `DecisionTree*` or `RandomForest*`, `n_trees` recorded), `torch_state` (plain
+  `torch.nn.Sequential` of Linear/ReLU as a state dict + architecture descriptor; Brevitas
+  modules refused with a named error). `card_to_estimator` rebuilds plain scikit-learn/torch
+  objects; `card_to_fhe_estimator(card, X, n_bits=...)` builds the fitted Concrete ML wrapper
+  via concrete's own `from_sklearn_model` (no private quantisation calls).
+- `import hesurrogate.federation` and `import api.federation` import neither `concrete` nor
+  `torch` (subprocess `sys.modules` tests pin it).
+
+**Observed while validating the bridge (2026-12-23).** Rebuilding a tree card from structural
+arrays gives `predict`/`predict_proba` identical to the original float tree
+(`predict_proba` atol 1e-12), and `card_to_fhe_estimator` returns a fitted wrapper. Compiled
+with `n_bits=4`, simulated tree predictions can differ from the float tree on individual rows —
+that is quantisation, not a round-trip defect, and it is why F2's equivalence claims compare
+aggregated float models, not simulated circuits.
+
+Tests: `tests/federation/test_model_card.py` (13), `tests/federation/test_adapters.py` (8,
+one `fhe_compile` for the linear compile path), `tests/api/test_federation_imports.py` (5).
+Fast tier 434 → **459**, Tier-2 14 → **15**, total 474 collected.
 
 ## Deliberate non-goals
 
@@ -144,9 +186,8 @@ Array names per family:
 
 ## Honest gaps
 
-- F1–F6 are not implemented yet. The import path, aggregation, DP, CLI and Federation UI are
-  specified in the plan and tracked in Vikunja project 45; no capability claimed above beyond
-  §F0 exists in code.
+- F2–F6 are not implemented yet. The aggregation, DP, CLI, UI and benchmark phases are
+  specified in the plan and tracked in Vikunja project 45; F1 above is the current boundary.
 - Brevitas adapters cannot be persisted (`UpdateStateDictImpl` in Brevitas 0.10.2), so
   `torch_state` cards cover plain modules / state dicts only for now.
 - DP over trees, repeated releases and training are out of scope; the F3 mechanism protects one

@@ -117,6 +117,20 @@ a compiled-concrete wheel.
    hesurrogate.compiler.hybrid_stage
 ```
 
+## Federation (plan F1–F6)
+
+```{eval-rst}
+.. autosummary::
+   :toctree: _generated
+   :nosignatures:
+
+   hesurrogate.federation.model_card
+   hesurrogate.federation.adapters
+```
+
+`api/federation.py` and `api/routers/federation.py` (host app, imported via `api.main`) expose
+the import routes documented in {doc}`../federation-design` §F1.
+
 `api/` (FastAPI control plane), `webui/` (React/Vite SPA; legacy single-file dashboard in
 `webui/legacy/index.html`) and `hesurrogate_mcp/`
 (MCP server) are **host applications**, not importable library modules: they need the

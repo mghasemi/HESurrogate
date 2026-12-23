@@ -81,9 +81,9 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-23, measured on the dev host): **434** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute"`), **14** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **448** collected; plus **76** Vitest tests (12 files) in `webui/`.
+Current suite size (2026-12-23, measured on the dev host): **459** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute"`), **15** Tier-2 tests
+(`fhe_compile`/`fhe_execute`), **474** collected; plus **76** Vitest tests (12 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -490,20 +490,27 @@ the Docs.
   snapshot `benchmarks/api_cohort.json` (`benchmarks/api_cohort.py`). Known limits:
   same-task cohorts only (cross-task refs deferred), joint pairwise p-values uncorrected,
   two-column composite keys only, no fuzzy/probabilistic linkage, PDF needs LuaLaTeX.
-- **Federation plan (Vikunja project 45) — F0 complete; F1–F6 open.**
+- **Federation plan (Vikunja project 45) — F0 and F1 complete; F2–F6 open.**
   `hesurrogate_federation_implementation_plan.md` (repo root, git-ignored) specifies the
   multi-client ecosystem: restricted `.modelcard` import (JSON + `.npz`, no pickle),
   plaintext aggregation (`mean`/`forest_union`), opt-in one-shot Gaussian DP on released
-  parameters, client CLI / `.hepayloads`, multi-client keys, docs + Federation UI. F0 pinned
-  the existing serving/keygen baseline: `tests/runtime/test_multiclient_runtime.py` (Tier 2;
-  two independent keygens on one 36-PBS depth-3 tree, 0.46 s keygen, 37,731,224 B
+  parameters, client CLI / `.hepayloads`, multi-client keys, docs + Federation UI.
+  **F0** pinned the existing serving/keygen baseline: `tests/runtime/test_multiclient_runtime.py`
+  (Tier 2; two independent keygens on one 36-PBS depth-3 tree, 0.46 s keygen, 37,731,224 B
   evaluation key each, both decrypt simulated probabilities, cross-key garbage) and
   `tests/api/test_multiclient_keys.py` (fast binding matrix 403/409/404/413 + Tier-2
-  two-user two-key inference). Design note + frozen `.modelcard` v1 schema:
-  `docs/federation-design.md`. Measured: serialized-key deserialize 42.9 ms, repeated once
+  two-user two-key inference). Measured: serialized-key deserialize 42.9 ms, repeated once
   per payload (12.8 % of a 335 ms one-row `HEModelServer.run`; 128.7 ms on 3 rows) — F5.3
   will deserialize once per request / cache. A linear 4-bit circuit has a 64-byte key and
   no PBS, so key-independence tests use the tree circuit.
+  **F1** landed `hesurrogate/federation/` (`model_card.py` validated ZIP/manifest/npz-header
+  allow-list, no pickle, declared-shape budget before allocation; `adapters.py` linear/tree/
+  forest/torch_state export + `card_to_estimator` + `card_to_fhe_estimator` via concrete's
+  `from_sklearn_model`; Brevitas refused) and import routes in `api/federation.py` +
+  `api/routers/federation.py` (`POST/GET /api/federation/{task}/imports`, detail/delete,
+  storage under `federation/<task>/imports/<id>/` with `upload.json`, caps
+  `HESURROGATE_MAX_MODELCARD_MB=64` / `HESURROGATE_MAX_IMPORTS_PER_TASK=32`). Tests:
+  `tests/federation/` (21) + `tests/api/test_federation_imports.py` (5).
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
