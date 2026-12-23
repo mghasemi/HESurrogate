@@ -17,6 +17,17 @@ from .aggregate import (
     preprocessor_sha256,
     schema_sha256,
 )
+from .dp import (
+    DP_SCHEME_VERSION,
+    DpError,
+    achieved_epsilon,
+    calibrate_gaussian,
+    clip_parameters,
+    dp_label,
+    gaussian_delta,
+    privatise_average,
+    report_guarantee,
+)
 from .model_card import (
     DEFAULT_MAX_BYTES,
     FAMILIES,
@@ -55,4 +66,13 @@ __all__ = [
     "identity_preprocessor_sha256",
     "preprocessor_sha256",
     "check_preprocessor_match",
+    "DpError",
+    "DP_SCHEME_VERSION",
+    "gaussian_delta",
+    "calibrate_gaussian",
+    "achieved_epsilon",
+    "report_guarantee",
+    "clip_parameters",
+    "privatise_average",
+    "dp_label",
 ]

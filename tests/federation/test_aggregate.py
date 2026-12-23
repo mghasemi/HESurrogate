@@ -343,3 +343,145 @@ def test_rebuilt_aggregated_card_compiles_to_the_same_average_estimator():
     rebuilt = card_to_estimator(result.card)
     X, _ = _data(seed=10)
     assert np.array_equal(rebuilt.predict(X), result.estimator.predict(X))
+
+
+def _manual_linear_card(party: str, coef, intercept) -> ModelCard:
+    return ModelCard(
+        family="linear",
+        feature_names=FEATURES,
+        dtypes=DTYPES,
+        hyperparams={"task": "classifier", "estimator": "LogisticRegression"},
+        arrays={
+            "coef": np.asarray(coef, dtype=float).reshape(1, -1),
+            "intercept": np.asarray(intercept, dtype=float).reshape(1),
+            "classes": np.array([0, 1]),
+        },
+        party_id=party,
+    )
+
+
+def test_dp_mean_is_seedable_and_records_the_full_block():
+    cards = _linear_cards()
+    dp = {"enabled": True, "epsilon": 1.0, "delta": 1e-5, "clip_norm": 1.0, "seed": 13}
+    result = FederatedAggregator(cards, strategy="mean", dp=dp).aggregate()
+    block = result.dp
+    assert block is not None
+    assert block["mechanism"] == "gaussian"
+    assert block["accountant"] == "analytic-gaussian"
+    assert block["epsilon"] == 1.0 and block["delta"] == 1e-5
+    assert block["clip_norm"] == 1.0
+    assert block["n_parties"] == 2
+    assert block["sensitivity"] == pytest.approx(1.0)  # 2 * C * max_weight = 2*1*0.5
+    assert block["sigma"] > 0
+    assert block["seed"] == 13
+    assert block["check"]["delta_le_requested"] is True
+    assert block["check"]["delta"] <= 1e-5 * (1 + 1e-9)
+    assert result.details["dp"] == block
+    np.testing.assert_array_equal(
+        result.card.arrays["classes"], cards[0].arrays["classes"]
+    )
+
+    repeated = FederatedAggregator(cards, strategy="mean", dp=dp).aggregate()
+    np.testing.assert_array_equal(repeated.card.arrays["coef"], result.card.arrays["coef"])
+    np.testing.assert_array_equal(
+        repeated.card.arrays["intercept"], result.card.arrays["intercept"]
+    )
+    other = FederatedAggregator(
+        cards, strategy="mean", dp={**dp, "seed": 14}
+    ).aggregate()
+    assert not np.allclose(other.card.arrays["coef"], result.card.arrays["coef"])
+    plain = FederatedAggregator(cards, strategy="mean").aggregate()
+    assert not np.allclose(plain.card.arrays["coef"], result.card.arrays["coef"])
+    X, _ = _data(seed=10)
+    assert result.estimator.predict(X).shape == (len(X),)
+
+
+def test_dp_clips_each_party_and_sample_weights_raise_sensitivity():
+    big = _manual_linear_card("party-a", [3.0, 4.0, 0.0, 0.0], [0.0])
+    big_b = _manual_linear_card("party-b", [0.0, 0.0, 0.9, 1.2], [0.0])
+    dp = {"enabled": True, "epsilon": 100.0, "delta": 1e-5, "clip_norm": 1.0, "seed": 0}
+    result = FederatedAggregator([big, big_b], strategy="mean", dp=dp).aggregate()
+    assert result.dp is not None
+    assert result.dp["clipped_parties"] == 2
+    assert result.dp["sensitivity"] == pytest.approx(1.0)
+    # With epsilon=100 the noise is small, so the release stays near the clipped mean.
+    norm = float(
+        np.sqrt(
+            np.sum(result.card.arrays["coef"] ** 2)
+            + np.sum(result.card.arrays["intercept"] ** 2)
+        )
+    )
+    assert 0.5 < norm < 1.5
+
+    weighted = FederatedAggregator(
+        [big, big_b],
+        strategy="sample_weighted",
+        weights={"party-a": 1.0, "party-b": 2.0},
+        dp={**dp, "seed": 1},
+    ).aggregate()
+    assert weighted.dp is not None
+    assert weighted.dp["max_weight"] == pytest.approx(2.0 / 3.0)
+    assert weighted.dp["sensitivity"] == pytest.approx(2.0 * 1.0 * (2.0 / 3.0))
+
+
+def test_dp_torch_state_mean_works():
+    import torch
+    import torch.nn as nn
+
+    def make(seed: int) -> nn.Sequential:
+        torch.manual_seed(seed)
+        return nn.Sequential(nn.Linear(4, 6), nn.ReLU(), nn.Linear(6, 2)).eval()
+
+    cards = [
+        export_model_card(
+            module, feature_names=FEATURES, dtypes=["float32"] * 4, party_id=party
+        )
+        for party, module in (("party-a", make(1)), ("party-b", make(2)))
+    ]
+    dp = {"enabled": True, "epsilon": 1.0, "delta": 1e-5, "clip_norm": 1.0, "seed": 5}
+    result = FederatedAggregator(cards, strategy="mean", dp=dp).aggregate()
+    assert result.dp is not None and result.dp["mechanism"] == "gaussian"
+    assert result.dp["n_parties"] == 2
+    assert result.card.family == "torch_state"
+    assert result.estimator is not None
+
+
+def test_dp_refusals_matrix():
+    cards = _linear_cards()
+    base = {"enabled": True, "epsilon": 1.0, "delta": 1e-5, "clip_norm": 1.0, "seed": 0}
+    X, y = _data(seed=3)
+    trees = [
+        export_model_card(
+            DecisionTreeClassifier(max_depth=2, random_state=seed).fit(X, y),
+            feature_names=FEATURES,
+            dtypes=DTYPES,
+            party_id=party,
+        )
+        for party, seed in (("party-a", 1), ("party-b", 2))
+    ]
+    with pytest.raises(AggregationError, match="not supported for strategy 'forest_union'"):
+        FederatedAggregator(trees, strategy="forest_union", dp=base)
+    with pytest.raises(AggregationError, match="dp.epsilon is missing"):
+        FederatedAggregator(cards, strategy="mean", dp={**base, "epsilon": None})
+    with pytest.raises(AggregationError, match="dp.epsilon must be finite and positive"):
+        FederatedAggregator(cards, strategy="mean", dp={**base, "epsilon": 0.0})
+    with pytest.raises(AggregationError, match="dp.delta is missing"):
+        FederatedAggregator(cards, strategy="mean", dp={**base, "delta": None})
+    with pytest.raises(AggregationError, match="must be < 0.1"):
+        FederatedAggregator(cards, strategy="mean", dp={**base, "delta": 0.2})
+    with pytest.raises(AggregationError, match="dp.clip_norm is missing"):
+        FederatedAggregator(cards, strategy="mean", dp={**base, "clip_norm": None})
+    with pytest.raises(AggregationError, match="dp.clip_norm must be finite and positive"):
+        FederatedAggregator(cards, strategy="mean", dp={**base, "clip_norm": 0.0})
+    with pytest.raises(AggregationError, match="dp.seed must be a non-negative integer"):
+        FederatedAggregator(cards, strategy="mean", dp={**base, "seed": -1})
+    with pytest.raises(AggregationError, match="at least two model cards"):
+        FederatedAggregator(cards[:1], strategy="mean", dp=base)
+
+    # The 1/n rule matters when n > 10 (1/n < 0.1 cap).
+    many = []
+    for index in range(12):
+        card = _manual_linear_card(f"party-{index:02d}", [0.1, 0.2, 0.3, 0.4], [0.0])
+        many.append(card)
+    with pytest.raises(AggregationError, match="smaller than 1/n_parties"):
+        FederatedAggregator(many, strategy="mean", dp={**base, "delta": 0.09})

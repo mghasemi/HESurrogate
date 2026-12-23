@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import pickle
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +42,7 @@ from typing import Any
 import numpy as np
 
 from .adapters import card_to_estimator
+from .dp import DpError, privatise_average
 from .model_card import ModelCard, validate_model_card
 
 __all__ = [
@@ -165,6 +167,8 @@ class AggregationResult:
             ``forest_union``.
         schema_sha256: Digest of the shared feature schema.
         details: Strategy-specific metadata (tree counts per party, ...).
+        dp: DP provenance block when DP was applied, else ``None`` (provenance records
+            ``"none"``).
     """
 
     estimator: Any
@@ -174,6 +178,7 @@ class AggregationResult:
     weights: list[float] | None
     schema_sha256: str
     details: dict[str, Any] = field(default_factory=dict)
+    dp: dict[str, Any] | None = None
 
     @property
     def family(self) -> str:
@@ -192,10 +197,13 @@ class FederatedAggregator:
         strategy: ``mean``, ``sample_weighted`` or ``forest_union``.
         weights: Required for ``sample_weighted`` only; mapping ``party_id -> positive
             weight``. Normalised to sum to one.
+        dp: Optional opt-in differential privacy block: ``{"enabled": true, "epsilon":
+            float, "delta": float, "clip_norm": float, "seed": int | null}``. Only linear /
+            torch_state averages are supported; ``forest_union`` refuses DP.
 
     Raises:
         AggregationError: On a schema mismatch, an unsupported strategy/family combination,
-            duplicate party ids, or invalid weights.
+            duplicate party ids, invalid weights, or an invalid/unsupported DP request.
     """
 
     def __init__(
@@ -204,6 +212,7 @@ class FederatedAggregator:
         *,
         strategy: str = "mean",
         weights: dict[str, float] | None = None,
+        dp: dict[str, Any] | None = None,
     ) -> None:
         if not isinstance(cards, list) or not cards:
             raise AggregationError("cards must be a non-empty list of ModelCard objects")
@@ -266,6 +275,7 @@ class FederatedAggregator:
                 f"family {culprit.family!r}"
             )
         self._weights = self._resolve_weights(weights)
+        self._dp = self._resolve_dp(dp)
 
     def _resolve_weights(self, weights: dict[str, float] | None) -> list[float] | None:
         if self.strategy == "sample_weighted":
@@ -302,6 +312,95 @@ class FederatedAggregator:
                 f"{self.strategy!r} does not take weights"
             )
         return None
+
+    def _resolve_dp(self, dp: dict[str, Any] | None) -> dict[str, Any] | None:
+        if dp is None:
+            return None
+        if not isinstance(dp, dict):
+            raise AggregationError("dp must be an object or null")
+        if not dp.get("enabled", False):
+            return None
+        if self.strategy == "forest_union":
+            raise AggregationError(
+                "DP is not supported for strategy 'forest_union' in v1: no DP tree "
+                "mechanism is implemented"
+            )
+        n_parties = len(self.cards)
+        epsilon = dp.get("epsilon")
+        if epsilon is None:
+            raise AggregationError("dp.enabled is true but dp.epsilon is missing")
+        if (
+            isinstance(epsilon, bool)
+            or not isinstance(epsilon, (int, float))
+            or not math.isfinite(float(epsilon))
+            or float(epsilon) <= 0
+        ):
+            raise AggregationError(
+                f"dp.epsilon must be finite and positive, got {epsilon!r}"
+            )
+        delta = dp.get("delta")
+        if delta is None:
+            raise AggregationError("dp.enabled is true but dp.delta is missing")
+        if (
+            isinstance(delta, bool)
+            or not isinstance(delta, (int, float))
+            or not math.isfinite(float(delta))
+            or float(delta) <= 0
+        ):
+            raise AggregationError(f"dp.delta must be finite and positive, got {delta!r}")
+        delta_value = float(delta)
+        if delta_value >= 0.1:
+            raise AggregationError(
+                f"dp.delta={delta_value} must be < 0.1; larger delta is not a meaningful "
+                "privacy parameter"
+            )
+        if delta_value >= 1.0 / n_parties:
+            raise AggregationError(
+                f"dp.delta={delta_value} must be smaller than 1/n_parties "
+                f"({1.0 / n_parties:.6g} for {n_parties} parties)"
+            )
+        clip_norm = dp.get("clip_norm")
+        if clip_norm is None:
+            raise AggregationError("dp.enabled is true but dp.clip_norm is missing")
+        if (
+            isinstance(clip_norm, bool)
+            or not isinstance(clip_norm, (int, float))
+            or not math.isfinite(float(clip_norm))
+            or float(clip_norm) <= 0
+        ):
+            raise AggregationError(
+                f"dp.clip_norm must be finite and positive, got {clip_norm!r}"
+            )
+        seed = dp.get("seed")
+        if seed is not None and (
+            isinstance(seed, bool) or not isinstance(seed, int) or seed < 0
+        ):
+            raise AggregationError(
+                f"dp.seed must be a non-negative integer or null, got {seed!r}"
+            )
+        return {
+            "enabled": True,
+            "epsilon": float(epsilon),
+            "delta": delta_value,
+            "clip_norm": float(clip_norm),
+            "seed": seed,
+        }
+
+    def _privatise(
+        self, parties: list[dict[str, np.ndarray]], weights: list[float]
+    ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+        assert self._dp is not None
+        try:
+            return privatise_average(
+                parties,
+                weights,
+                epsilon=self._dp["epsilon"],
+                delta=self._dp["delta"],
+                clip_norm=self._dp["clip_norm"],
+                seed=self._dp["seed"],
+            )
+        except DpError as error:
+            raise AggregationError(f"DP refused: {error}") from error
 
     def aggregate(self) -> AggregationResult:
         """Build the merged estimator and its aggregated model card."""
@@ -351,13 +450,23 @@ class FederatedAggregator:
                     f"{intercept_shape}"
                 )
         arrays: dict[str, np.ndarray] = {}
-        coef = np.zeros(coef_shape, dtype=float)
-        intercept = np.zeros(intercept_shape, dtype=float)
-        for card, weight in zip(self.cards, weights, strict=True):
-            coef = coef + weight * card.arrays["coef"]
-            intercept = intercept + weight * card.arrays["intercept"]
-        arrays["coef"] = coef
-        arrays["intercept"] = intercept
+        dp_block: dict[str, Any] | None = None
+        if self._dp is not None:
+            parties = [
+                {"coef": card.arrays["coef"], "intercept": card.arrays["intercept"]}
+                for card in self.cards
+            ]
+            noisy, dp_block = self._privatise(parties, weights)
+            arrays["coef"] = np.asarray(noisy["coef"], dtype=float)
+            arrays["intercept"] = np.asarray(noisy["intercept"], dtype=float)
+        else:
+            coef = np.zeros(coef_shape, dtype=float)
+            intercept = np.zeros(intercept_shape, dtype=float)
+            for card, weight in zip(self.cards, weights, strict=True):
+                coef = coef + weight * card.arrays["coef"]
+                intercept = intercept + weight * card.arrays["intercept"]
+            arrays["coef"] = coef
+            arrays["intercept"] = intercept
         if task == "classifier":
             classes = self.cards[0].arrays["classes"]
             for card in self.cards[1:]:
@@ -385,7 +494,12 @@ class FederatedAggregator:
             party_ids=list(self.party_ids),
             weights=list(weights),
             schema_sha256=self.schema_sha256,
-            details={"family": "linear", "task": task},
+            details={
+                "family": "linear",
+                "task": task,
+                **({"dp": dp_block} if dp_block else {}),
+            },
+            dp=dp_block,
         )
 
     def _aggregate_torch(self, weights: list[float]) -> AggregationResult:
@@ -410,11 +524,19 @@ class FederatedAggregator:
                         f"{card.arrays[key].shape} != {first.arrays[key].shape}"
                     )
         averaged: dict[str, np.ndarray] = {}
-        for key in sorted(keys):
-            total = np.zeros(first.arrays[key].shape, dtype=float)
-            for card, weight in zip(self.cards, weights, strict=True):
-                total = total + weight * np.asarray(card.arrays[key], dtype=float)
-            averaged[key] = total.astype(first.arrays[key].dtype, copy=False)
+        dp_block: dict[str, Any] | None = None
+        if self._dp is not None:
+            parties = [
+                {key: card.arrays[key] for key in sorted(keys)} for card in self.cards
+            ]
+            noisy, dp_block = self._privatise(parties, weights)
+            averaged = {key: noisy[key] for key in sorted(keys)}
+        else:
+            for key in sorted(keys):
+                total = np.zeros(first.arrays[key].shape, dtype=float)
+                for card, weight in zip(self.cards, weights, strict=True):
+                    total = total + weight * np.asarray(card.arrays[key], dtype=float)
+                averaged[key] = total.astype(first.arrays[key].dtype, copy=False)
         hyperparams = {
             "estimator": f"federated_{self.strategy}",
             "architecture": architecture,
@@ -432,7 +554,11 @@ class FederatedAggregator:
             party_ids=list(self.party_ids),
             weights=list(weights),
             schema_sha256=self.schema_sha256,
-            details={"family": "torch_state"},
+            details={
+                "family": "torch_state",
+                **({"dp": dp_block} if dp_block else {}),
+            },
+            dp=dp_block,
         )
 
     # -------------------------------------------------------------- forest union
