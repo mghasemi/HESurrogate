@@ -59,6 +59,7 @@ __all__ = [
     "fhe_provenance",
     "target_hardware",
     "BUNDLE_FORMAT_VERSION",
+    "verify_federation_block",
 ]
 
 #: Layout version of the directory bundle.
@@ -180,6 +181,10 @@ class HEModelBundle:
             artifact does *not* prove).
         manifest_extra: Extra top-level manifest keys, for callers that already have a
             schema-v2 block.
+        federation: Optional federation provenance block recorded as
+            ``configuration.federation`` (plan F2.3): strategy, party ids + import hashes,
+            schema/preprocessor digests, DP block and timestamps. Informational and immutable
+            once sealed; :func:`verify_federation_block` checks its structure.
         model_version: Version string; a uuid4 hex when omitted.
     """
 
@@ -191,6 +196,7 @@ class HEModelBundle:
     dataset_fingerprint: str | None = None
     known_gaps: list[str] = field(default_factory=list)
     manifest_extra: dict[str, Any] = field(default_factory=dict)
+    federation: dict[str, Any] | None = None
     model_version: str | None = None
     created_at: str | None = None
 
@@ -411,6 +417,7 @@ class HEModelBundle:
                 "metrics": self.metrics,
                 "fhe": fhe,
                 "bundle_format_version": BUNDLE_FORMAT_VERSION,
+                **({"federation": self.federation} if self.federation is not None else {}),
             },
             evaluation_protocol=(
                 {}
@@ -465,6 +472,7 @@ class HEModelBundle:
             dataset_fingerprint=self.dataset_fingerprint,
             known_gaps=list(self.known_gaps),
             manifest_extra=dict(self.manifest_extra),
+            federation=dict(self.federation) if self.federation is not None else None,
         )
 
     # -------------------------------------------------------------------- info
@@ -528,6 +536,82 @@ def save_he_bundle(
     return bundle.save(path, overwrite=overwrite, rust_export=rust_export)
 
 
+def verify_federation_block(block: Any) -> dict[str, Any]:
+    """Validate the structure of ``configuration.federation`` (plan F2.3).
+
+    The block is informational and immutable once sealed (the manifest digest covers it),
+    so verification checks internal consistency — required fields, digest shapes, a
+    non-empty party list with import hashes, and a well-formed DP marker — never that the
+    referenced imports still exist on disk.
+
+    Raises:
+        HEBundleIntegrityError: When the block is malformed.
+    """
+    if not isinstance(block, dict):
+        raise HEBundleIntegrityError("configuration.federation must be an object")
+    required = (
+        "schema_version",
+        "aggregation_id",
+        "strategy",
+        "parties",
+        "schema_sha256",
+        "preprocessor_sha256",
+        "aggregated_modelcard_sha256",
+        "dp",
+        "n_bits",
+        "created_at",
+    )
+    missing = [key for key in required if key not in block]
+    if missing:
+        raise HEBundleIntegrityError(f"configuration.federation is missing fields {missing}")
+    if block["schema_version"] != "1":
+        raise HEBundleIntegrityError(
+            f"configuration.federation schema_version must be '1', got "
+            f"{block['schema_version']!r}"
+        )
+    for key in ("aggregation_id", "created_at"):
+        if not isinstance(block[key], str) or not block[key]:
+            raise HEBundleIntegrityError(f"configuration.federation.{key} must be a string")
+    if block["strategy"] not in ("mean", "sample_weighted", "forest_union"):
+        raise HEBundleIntegrityError(
+            f"configuration.federation.strategy = {block['strategy']!r} is not a known strategy"
+        )
+    parties = block["parties"]
+    if not isinstance(parties, list) or not parties:
+        raise HEBundleIntegrityError("configuration.federation.parties must be a non-empty list")
+    for index, party in enumerate(parties):
+        if not isinstance(party, dict):
+            raise HEBundleIntegrityError(
+                f"configuration.federation.parties[{index}] must be an object"
+            )
+        for key in ("party_id", "import_id"):
+            value = party.get(key)
+            if not isinstance(value, str) or not value:
+                raise HEBundleIntegrityError(
+                    f"configuration.federation.parties[{index}].{key} must be a non-empty string"
+                )
+        digest = party.get("import_sha256")
+        if not isinstance(digest, str) or len(digest) != 64:
+            raise HEBundleIntegrityError(
+                f"configuration.federation.parties[{index}].import_sha256 must be 64 hex chars"
+            )
+    for key in ("schema_sha256", "preprocessor_sha256", "aggregated_modelcard_sha256"):
+        value = block[key]
+        if not isinstance(value, str) or len(value) != 64:
+            raise HEBundleIntegrityError(
+                f"configuration.federation.{key} must be a 64-character hex digest"
+            )
+    n_bits = block["n_bits"]
+    if isinstance(n_bits, bool) or not isinstance(n_bits, int) or n_bits < 1:
+        raise HEBundleIntegrityError("configuration.federation.n_bits must be a positive integer")
+    dp = block["dp"]
+    if dp != "none" and not (isinstance(dp, dict) and isinstance(dp.get("mechanism"), str)):
+        raise HEBundleIntegrityError(
+            "configuration.federation.dp must be 'none' or an object with a mechanism"
+        )
+    return block
+
+
 def verify_he_bundle(
     path: str | Path, *, allow_missing: tuple[str, ...] = ()
 ) -> dict[str, Any]:
@@ -587,6 +671,9 @@ def verify_he_bundle(
             raise HEBundleIntegrityError(
                 f"manifest digest mismatch: recorded {recorded_digest}, recomputed {recomputed}"
             )
+    federation = (payload.get("configuration") or {}).get("federation")
+    if federation is not None:
+        verify_federation_block(federation)
     rust_export = ((payload.get("configuration") or {}).get("fhe") or {}).get("rust_export")
     rust_checks: list[dict[str, Any]] = []
     if rust_export:
@@ -674,6 +761,7 @@ def load_he_bundle(path: str | Path, *, verify: bool = True) -> HEModelBundle:
                 "manifest_digest",
             }
         },
+        federation=configuration.get("federation"),
         created_at=payload.get("created_at"),
     )
 

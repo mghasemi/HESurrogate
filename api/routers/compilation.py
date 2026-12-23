@@ -58,6 +58,76 @@ def compile_version(
             f"panics). Supported: {list(CIPHERTEXT_FORMATS)}.",
             reason="unsupported-ciphertext-format",
         )
+    if body.federation_aggregation is not None:
+        from ..federation import get_aggregation
+
+        aggregation_id = safe_segment(body.federation_aggregation, "aggregation id")
+        record = get_aggregation(task_name, aggregation_id)
+        if record is None:
+            raise not_found(
+                f"no federation aggregation {aggregation_id!r} for task {task_name!r}"
+            )
+        from hesurrogate.bundle.registry import HEModelRegistry
+
+        from ..fhe import settings_registry_root
+
+        registry = HEModelRegistry(settings_registry_root())
+        if registry.bundle_path(task_name, version).exists():
+            raise unprocessable(
+                f"bundle {version!r} already exists for task {task_name!r}; pick a new version",
+                reason="version-taken",
+            )
+
+        def factory(_job_id: str):
+            def run() -> dict[str, Any]:
+                from ..federation import compile_aggregation as compile_draft
+
+                return compile_draft(
+                    task_name,
+                    version,
+                    aggregation_id,
+                    calibration_partition=body.calibration_partition,
+                    n_verify_samples=body.n_verify_samples,
+                    rust_export=body.rust_export,
+                    verify_execute=body.verify_execute,
+                    register=body.register_bundle,
+                )
+
+            return run
+
+        def metadata(_job_id: str) -> dict[str, Any]:
+            return {
+                "version": version,
+                "estimator": (
+                    (record.get("aggregated_model") or {}).get("hyperparams") or {}
+                ).get("estimator")
+                or "federated",
+                "federation": True,
+                "aggregation_id": aggregation_id,
+                "strategy": record.get("strategy"),
+                "requested_by": principal.username,
+                "ciphertext_format": "concrete",
+                "via_mlir": bool(body.via_mlir),
+                "rust_export": bool(body.rust_export),
+                "verify_execute": bool(body.verify_execute),
+            }
+
+        job_id = job_manager.submit(
+            task_name,
+            "fhe_compile",
+            factory,
+            metadata_factory=metadata,
+            label=body.label or f"compile federation {version}",
+            isolation="process",
+            deadline_s=float(settings.job_timeout_seconds) or None,
+        )
+        return {
+            "job_id": job_id,
+            "status": "queued",
+            "kind": "fhe_compile",
+            "version": version,
+            "aggregation_id": aggregation_id,
+        }
     payload = {
         "estimator": body.estimator,
         "fhe_search_space": body.fhe_search_space.model_dump(),

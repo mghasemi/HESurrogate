@@ -119,4 +119,8 @@ class CompileRequest(BaseModel):
     #: Register the compiled bundle in ``HEModelRegistry`` as a ``candidate`` version.
     #: Named ``register_bundle`` because ``register`` shadows ``BaseModel.register``.
     register_bundle: bool = True
+    #: Federation hand-off (plan F2.3): compile this aggregation draft instead of building
+    #: a pipeline from ``estimator``/``fhe_search_space``. The federation block is carried
+    #: into the manifest as ``configuration.federation``.
+    federation_aggregation: str | None = None
     label: str | None = None

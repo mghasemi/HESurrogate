@@ -7,11 +7,14 @@ The task-scoped ACL dependency requires ``viewer`` for reads and ``editor`` for 
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import uuid
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from hesurrogate.control.worker import SubprocessError, run_in_subprocess
 from hesurrogate.federation import ModelCardError
 
 from .. import audit
@@ -25,6 +28,34 @@ router = APIRouter(
     tags=["federation"],
     dependencies=[Depends(task_access)],
 )
+
+#: Subprocess error classes that mean "the request was impossible", not "the run failed".
+_REFUSALS = {"AggregationError", "ModelCardError", "FHEInputError", "ValueError"}
+
+
+class PreprocessorPolicy(BaseModel):
+    """How the coordinator defines the shared client preprocessor (never fitted on party data).
+
+    ``identity`` (parties already emit the model input space); ``fit`` (fit ``transformer``
+    once on a coordinator-owned partition named by ``partition``); ``supplied`` (reuse the
+    ``preprocessor.joblib`` of a registered bundle named by ``source_version``).
+    """
+
+    kind: Literal["identity", "fit", "supplied"] = "identity"
+    partition: str | None = None
+    transformer: Literal["StandardScaler", "MinMaxScaler"] = "StandardScaler"
+    source_version: str | None = None
+
+
+class AggregateRequest(BaseModel):
+    """Request body for ``POST /api/federation/{task}/aggregate``."""
+
+    strategy: Literal["mean", "sample_weighted", "forest_union"] = "mean"
+    import_ids: list[str] | None = None
+    weights: dict[str, float] | None = None
+    preprocessor: PreprocessorPolicy = Field(default_factory=PreprocessorPolicy)
+    n_bits: int = Field(default=4, ge=2, le=8)
+    partition: str = "train"
 
 
 @router.post("/{task_name}/imports", status_code=201)
@@ -107,3 +138,85 @@ def delete_import(
         sha256=record.get("sha256"),
     )
     return {"deleted": import_id, "task_name": task_name, "sha256": record.get("sha256")}
+
+
+@router.post("/{task_name}/aggregate", status_code=201)
+async def aggregate(
+    task_name: str,
+    body: AggregateRequest,
+    principal=Depends(require_user()),
+) -> dict[str, Any]:
+    """Aggregate stored imports into an immutable draft (plan F2.3).
+
+    Runs in a spawned child process's main thread (Concrete tracing). The response is the
+    draft record; compile it with ``POST /api/bundles/{task}/{version}/compile`` passing
+    ``federation_aggregation=<aggregation_id>``. A schema/preprocessor/weights refusal is a
+    422; fewer than two imports is a 409.
+    """
+    available = store.list_imports(task_name)
+    if body.import_ids is None:
+        import_ids = [row["import_id"] for row in available]
+    else:
+        import_ids = [str(item) for item in body.import_ids]
+        if len(set(import_ids)) != len(import_ids):
+            raise unprocessable("import_ids must be unique", reason="duplicate-import")
+        known = {row["import_id"] for row in available}
+        missing = [item for item in import_ids if item not in known]
+        if missing:
+            raise not_found(
+                f"unknown federation imports for task {task_name!r}: {missing}"
+            )
+    if len(import_ids) < 2:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"aggregation needs at least two stored imports; task {task_name!r} has "
+                f"{len(import_ids)} selected (upload more .modelcards or pass import_ids)"
+            ),
+        )
+    aggregation_id = uuid.uuid4().hex[:12]
+    payload = {
+        "task_name": task_name,
+        "aggregation_id": aggregation_id,
+        "import_ids": import_ids,
+        "strategy": body.strategy,
+        "weights": body.weights,
+        "preprocessor": body.preprocessor.model_dump(),
+        "n_bits": int(body.n_bits),
+        "partition": body.partition,
+        "requested_by": principal.username,
+    }
+    try:
+        result = await run_in_threadpool(run_in_subprocess, store.aggregation_job, payload)
+    except SubprocessError as error:
+        status = 422 if error.error_type in _REFUSALS else 409
+        raise HTTPException(status_code=status, detail=str(error)) from error
+    audit.record(
+        "federation.aggregate",
+        principal=principal,
+        task=task_name,
+        aggregation_id=aggregation_id,
+        strategy=result.get("strategy"),
+        n_parties=result.get("n_parties"),
+        schema_sha256=result.get("schema_sha256"),
+        preprocessor_sha256=result.get("preprocessor_sha256"),
+    )
+    return result
+
+
+@router.get("/{task_name}/aggregations")
+def list_aggregations(task_name: str) -> dict[str, Any]:
+    """Every aggregation draft of the task (metadata only, newest first)."""
+    aggregations = store.list_aggregations(task_name)
+    return {"task_name": task_name, "aggregations": aggregations, "count": len(aggregations)}
+
+
+@router.get("/{task_name}/aggregations/{aggregation_id}")
+def get_aggregation(task_name: str, aggregation_id: str) -> dict[str, Any]:
+    """One aggregation's full ``federation.json`` document plus its draft file names."""
+    record = store.get_aggregation(task_name, aggregation_id)
+    if record is None:
+        raise not_found(
+            f"no federation aggregation {aggregation_id!r} for task {task_name!r}"
+        )
+    return record
