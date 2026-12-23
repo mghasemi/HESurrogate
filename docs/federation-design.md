@@ -1,0 +1,154 @@
+# Federation and the multi-client ecosystem — design note (phases F0–F6)
+
+**Why this stage exists.** HESurrogate's first three plans built one pipeline: a single
+plaintext training workspace compiles one circuit, and one client encrypts rows and calls
+`/predict-fhe`. Several data-holding parties then asked the natural follow-up: can each party
+train on its own data, send a *model* (not rows) to a coordinator, merge the models into one
+circuit, and have every client infer under its own key? This note is the design record for the
+fourth plan (`hesurrogate_federation_implementation_plan.md`, phases `F0`–`F6`). It is
+appended to as each phase lands; §F0 below is the baseline audit, the contract freeze and the
+first measurements.
+
+## The shape of the system
+
+```
+party i:   plaintext data → train locally → export .modelcard (JSON + .npz, no pickle)
+coordinator (plaintext):  validate cards → aggregate (mean | forest_union, optional DP)
+               → SplitFHEPipeline → compile → gates → .hebundle → promote
+server:    serves one circuit (server.zip); holds no keys and needs none to be deployed
+client k:  client-specs (client.zip + preprocessor.joblib) → generate_keys() locally
+           → upload its own public evaluation key → encrypt rows → POST /predict-fhe
+           → decrypt locally
+```
+
+**Trust model.** The server sees ciphertexts and public evaluation keys only; the private key
+never leaves a client. Training and aggregation are plaintext by construction: the coordinator
+is a trust boundary and holds the parties' model state. The only privacy mechanism offered on
+that side is optional differential privacy at the aggregation release point (F3), and it is
+one-shot on the released parameters — not local DP and not DP-SGD.
+
+## Decisions (chosen and rejected)
+
+| Decision | Choice | Why |
+| :--- | :--- | :--- |
+| Where training happens | always plaintext, on each party | Concrete ML has no encrypted training path; the split forbids features on the server; `runtime/server/policy.py` refuses server-side retraining |
+| Multi-party cryptography | none (no threshold / multi-key FHE) | `server.zip` is a single-key circuit; Concrete 2.10 has no threshold decryption, and TFHE-rs interop is already partially blocked (Phase 7.2) |
+| How a circuit is shared across clients | one key-agnostic `server.zip`, keys per client | the compiled circuit is key-agnostic; `HEModelServer.run(evaluation_keys, payloads)` evaluates under the request's public key |
+| Default key mode | independent key pairs per client | a shared key collapses all parties into one trust domain (any holder decrypts any ciphertext it obtains); the API accepts only evaluation keys, never a secret key |
+| Model import format | `.modelcard` = `modelcard.json` + `arrays.npz` + `manifest.json`, `allow_pickle=False` | party uploads are untrusted: `pickle`/`joblib`/`cloudpickle` can execute arbitrary code on load, so they stay on internal bundle artifacts only |
+| Merging estimators | family-specific: parameter mean for linear/torch_state; tree **union** into one random forest | trees cannot be averaged; a forest is a supported terminal and compiles to one circuit. Separately compiled circuits cannot be fused (the server cannot decrypt and `policy.py` excludes heterogeneous stacking/voting) |
+| Shared preprocessing | one shared `client_preprocessor` (`preprocessor_sha256` checked per card) | without a single fitted preprocessor there is no single split pipeline and "same features" is unverified |
+| Differential privacy | opt-in Gaussian mechanism on the released averaged parameters only; refused for `forest_union` | minimal and safe: L2-clipped per-party contribution, noise calibrated to (ε, δ), full DP block in provenance. Not per-row local DP, not DP-SGD, not DP trees |
+| Provenance | `federation.json` in the aggregation record; `configuration.federation` in the bundle manifest | which parties, which card hashes, which strategy/weights, and whether DP was applied must travel with the model |
+| Encrypted dataset upload | deliberately absent | the only encrypted artifact that crosses the boundary is per-request inference traffic, produced by `HEModelClient` on the client |
+| Browser-side encryption | deliberately absent | would require client model weights and a secret key inside the page |
+
+## F0 — baseline verification and frozen contracts
+
+### What already existed (pinned, not rebuilt)
+
+| Capability | Where | Status |
+| :--- | :--- | :--- |
+| Key generation + upload | `HEModelClient.generate_keys()` / `evaluation_keys()`, `POST /api/keys/{task}/{ref}` | existed; now pinned for two independent clients by F0.1 |
+| Encrypted serving | `POST /api/inference/{task}/{ref}/predict-fhe` | existed; key-agnostic circuit confirmed |
+| Client access / row encryption | `HEModelClient.prepare_request()` per row; Inference page ciphertext console | existed; file/CLI path is F4 |
+| Model import + aggregation + DP | — | new work in F1–F3 |
+
+### Measured on this host (2026-12-23)
+
+Circuit: depth-3 `DecisionTreeClassifier`, `n_bits=4`, 4 features, 60 rows — **36
+programmable bootstraps**. Tier-2 (`fhe_execute`) numbers, single process, CPU.
+
+| Check | Result |
+| :--- | :--- |
+| Keygen, two independent clients | **0.46 s** each (`KeySetCache: miss`, separate key dirs) |
+| Serialized evaluation key per client | **37,731,224 B** each; the two byte strings differ |
+| Key-set directory name | identical for both clients (derived from the circuit), so the directory label is not a key identity — compare key bytes, not `key_set_id` |
+| `EvaluationKeys.deserialize` (median of 7) | **42.9 ms** (min 41.7, max 43.6) |
+| `HEModelServer.run`, 1 row (median of 5) | **335.3 ms** |
+| `HEModelServer.run`, 3 identical payloads (median of 5) | **1,026.4 ms** |
+| Derived per-extra-payload evaluation cost | **~345 ms**; the fixed part of a call is inside noise |
+| Serialized-key deserialization share | **12.8 %** of a 1-row call; on a 3-row call 3 × 42.9 = **128.7 ms (12.5 %)** because `HEModelServer.run` passes the serialized key once per payload |
+| Two-key matrix (runtime) | both clients decrypt exactly `predict_proba_with(..., fhe="simulate")`; labels equal `predict_simulate` |
+| Cross-key use | client A's ciphertext evaluated with client B's public key does not decrypt to the simulated probabilities (garbage, or an error) |
+| Linear 4-bit logistic circuit | **64-byte** evaluation key and 0 PBS — key-independence tests on it prove nothing, hence the tree circuit above |
+
+The API binding matrix (fast tier, fake key bytes) is also pinned: two users and two keys on
+one task/version; foreign `key_uid` → **403**; `key_uid` + inline keys → **409**; key bound to
+another version → **409**; unknown key → **404**; oversized key → **413**; each user's listing
+shows only its own key; a foreign key description is 403.
+
+Tests: `tests/runtime/test_multiclient_runtime.py` (Tier 2) and
+`tests/api/test_multiclient_keys.py` (fast matrix + Tier-2 two-client inference).
+
+**Measured trap:** a fast-tier test that sends a malformed payload into `/predict-fhe` reaches
+`HEModelServer.run` in a FastAPI worker thread, which imports/loads concrete there and leaves
+the main thread without the tracer's thread-local `stack`; a later main-thread compile in the
+same pytest process then fails with `AttributeError: '_thread._local' object has no attribute
+'stack'`. The fast matrix therefore exercises ownership via the key routes, and the
+real own-key path is asserted in the Tier-2 test.
+
+### F0.2 decision — evaluation-key load is worth fixing in F5.3
+
+Deserializing the serialized evaluation key costs 42.9 ms and `HEModelServer.run` does it
+**once per payload** (the loop calls `FHEModelServer.run(payload, serialized_keys)`), so a
+3-row request pays 3 × 42.9 = 128.7 ms (12.5 % of the call). It is not dominant at this circuit
+size, but it is linear in batch size and trivially avoidable. F5.3 will deserialize once per
+request and add a bounded in-memory cache keyed by the SHA-256 of the key bytes (cap
+`HESURROGATE_EVAL_KEY_CACHE_MB`, default 256, 0 disables, cleared on model swap, never logged
+or persisted), then re-measure this table. No code changes in F0.
+
+### Frozen `.modelcard` interchange format (v1)
+
+A `.modelcard` is a ZIP archive uploaded by a party; the coordinator parses it **without
+unpickling anything**. Unknown `schema_version` values are refused.
+
+```
+modelcard.json   schema_version: "1"
+                 family: "linear" | "tree" | "torch_state"
+                 feature_names: [str, ...]   (order is significant)
+                 dtypes: ["float64", ...]
+                 n_features: int
+                 hyperparams: {...}
+                 party_id: str
+                 created_at: ISO-8601
+                 preprocessor_sha256: str | null
+                 arrays: {logical_name: {dtype, shape}}
+arrays.npz       named NumPy arrays (numeric dtypes only; object arrays refused)
+manifest.json    {"schema_version": "1",
+                  "files": [{"path": "", "bytes": int, "sha256": str}, ...]}
+```
+
+Validation rules (enforced when F1.1 lands): zip member allow-list (`modelcard.json`,
+`arrays.npz`, `manifest.json` only); no `.pkl`/`.joblib`/`.pt` member; `np.load(...,
+allow_pickle=False)` plus an explicit object-dtype refusal; declared shapes checked before
+allocation; per-file SHA-256 checked against `manifest.json`; total size cap
+`HESURROGATE_MAX_MODELCARD_MB` (default 64); zip-slip member names refused.
+
+Array names per family:
+
+| Family | Arrays |
+| :--- | :--- |
+| `linear` | `coef` `(n_outputs, n_features)`, `intercept` `(n_outputs,)`, `classes` `(n_outputs,)` |
+| `tree` | per tree `t<i>.children_left`, `.children_right`, `.feature`, `.threshold`, `.value`, `.n_node_samples`, `.impurity` (structural sklearn tree export) |
+| `torch_state` | one entry per state-dict tensor, named as in the architecture descriptor; plain tensors only (no Brevitas module — P8.1 persistence gap is a named refusal) |
+
+## Deliberate non-goals
+
+- No training on encrypted data, no DP-SGD, no local DP, no secure aggregation, no threshold or
+  multi-key FHE.
+- No encrypted cross-party linkage or PSI; no cross-task/cohort federation.
+- No server-side ensembling or fusion of separately compiled circuits.
+- No `pickle`/`joblib` on the import path; no encryption in a browser.
+- No change to the serving contract: `/predict-fhe` plaintext JSON stays 415.
+
+## Honest gaps
+
+- F1–F6 are not implemented yet. The import path, aggregation, DP, CLI and Federation UI are
+  specified in the plan and tracked in Vikunja project 45; no capability claimed above beyond
+  §F0 exists in code.
+- Brevitas adapters cannot be persisted (`UpdateStateDictImpl` in Brevitas 0.10.2), so
+  `torch_state` cards cover plain modules / state dicts only for now.
+- DP over trees, repeated releases and training are out of scope; the F3 mechanism protects one
+  released averaged parameter vector only.
+- The evaluation-key deserialization cost above is measured but not yet optimised (F5.3).

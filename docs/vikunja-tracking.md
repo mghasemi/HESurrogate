@@ -103,8 +103,8 @@ inventory (commit `4ed9415`); `sphinx -W` builds clean.
 Project 42 totals: 44 tasks, 40 done, 4 open — the two upstream-blocked children (1053, 1048)
 and their parents (1014, 1046).
 
-Test state (2026-12-22): `pytest -m "not fhe_compile and not fhe_execute"` → 383 tests;
-the full suite collects 395 (12 Tier-2 `fhe_compile`/`fhe_execute` tests) on this host.
+Test state (2026-12-23): `pytest -m "not fhe_compile and not fhe_execute"` → 434 tests;
+the full suite collects 448 (14 Tier-2 `fhe_compile`/`fhe_execute` tests) on this host.
 That count includes the API and Web UI phases, which landed after the earlier 270-test
 snapshot. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
 runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin);
@@ -245,7 +245,7 @@ CLI / dataset-payload helper, and the federation docs are new**.
 | Project | **HESurrogate Federation — Multi-Client Models, Keys & DP** |
 | Project id | **45** |
 | Tasks | 33 (7 phase parents + 26 subtasks) |
-| State | open — 0 done (created 2026-12-23) |
+| State | open — 4 done (F0, F0.1–F0.3 closed 2026-12-23), 29 open |
 
 | Plan item | Global task id |
 | :--- | ---: |

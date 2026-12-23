@@ -29,6 +29,7 @@ phase6-design
 phase6b-design
 phase7-design
 phase8-design
+federation-design
 webui-design
 api/index
 vikunja-tracking
