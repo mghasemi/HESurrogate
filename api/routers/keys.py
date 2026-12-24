@@ -95,10 +95,26 @@ async def upload_key(task_name: str, ref: str, request: Request, principal=Depen
     content_type = request.headers.get("content-type", "").lower()
     if content_type.startswith("multipart/form-data"):
         form = await request.form()
-        upload = next((form.get(name) for name in KEY_FORMS if form.get(name) is not None), None)
-        if upload is None or not hasattr(upload, "read"):
+        unexpected = sorted({name for name, _ in form.multi_items()} - set(KEY_FORMS))
+        if unexpected:
             raise unprocessable(
-                "multipart body needs one file part named 'evaluation_keys' (or 'file')",
+                "upload the serialized evaluation key only; unexpected multipart part(s): "
+                + ", ".join(unexpected),
+                reason="unexpected-key-part",
+            )
+        candidates = [
+            form[name] for name in KEY_FORMS if form.get(name) is not None
+        ]
+        if len(candidates) != 1:
+            raise unprocessable(
+                "multipart body needs exactly one file part named 'evaluation_keys' "
+                "(or 'file'/'key')",
+                reason="missing-key-part",
+            )
+        upload = candidates[0]
+        if not hasattr(upload, "read"):
+            raise unprocessable(
+                "multipart body needs one file part named 'evaluation_keys' (or 'file'/'key')",
                 reason="missing-key-part",
             )
         payload = await read_upload(upload, label="evaluation key")

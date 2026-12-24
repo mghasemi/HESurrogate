@@ -89,6 +89,76 @@ def test_two_users_hold_two_keys_on_one_circuit_and_bindings_hold(compiled, monk
     alice_headers = {"X-API-Key": alice_secret}
     bob_headers = {"X-API-Key": bob_secret}
 
+    # A third user cannot use either key (ownership is checked before any execution),
+    # cannot describe them, and has no keys in their own listing.
+    carol, carol_secret = _client_user("carol")
+    carol_headers = {"X-API-Key": carol_secret}
+    for uid in uploads:
+        denied = client.post(
+            f"/api/inference/{task}/v1/predict-fhe",
+            files=_payload_files(),
+            headers={"X-Key-UID": uid, **carol_headers},
+        )
+        assert denied.status_code == 403
+        assert "another user" in denied.json()["detail"]
+        assert client.get(f"/api/keys/{uid}", headers=carol_headers).status_code == 403
+    assert client.get("/api/keys", headers=carol_headers).json()["keys"] == []
+    assert carol["is_admin"] is False
+
+    # Admin: lists only their own keys, but may describe any key_uid by id.
+    admin = auth.store().create_user(
+        f"admin-{uuid.uuid4().hex[:6]}", "correct-horse-1", is_admin=True
+    )
+    admin_secret, _ = auth.store().create_api_key(admin["user_id"], "ci")
+    admin_headers = {"X-API-Key": admin_secret}
+    assert client.get("/api/keys", headers=admin_headers).json()["keys"] == []
+    for uid in uploads:
+        described = client.get(f"/api/keys/{uid}", headers=admin_headers)
+        assert described.status_code == 200
+        assert described.json()["key_uid"] == uid
+
+    # A key bound to another model version is a 409, not a wrong-answer execution.
+    store = EvaluationKeyStore(settings.keys_dir)
+    other_version = store.put(bob["user_id"], task, "v-next", b"keys-for-other-version")
+    stale_bob = client.post(
+        f"/api/inference/{task}/v1/predict-fhe",
+        files=_payload_files(),
+        headers={"X-Key-UID": other_version.key_uid, **bob_headers},
+    )
+    assert stale_bob.status_code == 409
+    assert "bound to version" in stale_bob.json()["detail"]
+    store.delete(other_version.key_uid)
+
+    # A multipart upload may carry only the evaluation-key part; a secret-key part is 422.
+    secret_part = client.post(
+        f"/api/keys/{task}/v1",
+        files=[
+            ("evaluation_keys", ("ek.bin", b"public-keys", "application/octet-stream")),
+            ("secret_key", ("sk.bin", b"PRIVATE-KEY", "application/octet-stream")),
+        ],
+        headers=alice_headers,
+    )
+    assert secret_part.status_code == 422
+    assert secret_part.headers.get("X-Reason") == "unexpected-key-part"
+    assert "unexpected multipart part" in secret_part.json()["detail"]
+    only_secret = client.post(
+        f"/api/keys/{task}/v1",
+        files=[("secret_key", ("sk.bin", b"PRIVATE-KEY", "application/octet-stream"))],
+        headers=alice_headers,
+    )
+    assert only_secret.status_code == 422
+    assert only_secret.headers.get("X-Reason") == "unexpected-key-part"
+    two_keys = client.post(
+        f"/api/keys/{task}/v1",
+        files=[
+            ("evaluation_keys", ("ek.bin", b"public-keys", "application/octet-stream")),
+            ("file", ("ek2.bin", b"public-keys", "application/octet-stream")),
+        ],
+        headers=alice_headers,
+    )
+    assert two_keys.status_code == 422
+    assert two_keys.headers.get("X-Reason") == "missing-key-part"
+
     # Another user's key_uid is forbidden, not merely unbound.
     foreign = client.post(
         f"/api/inference/{task}/v1/predict-fhe",
