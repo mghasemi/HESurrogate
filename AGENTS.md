@@ -264,7 +264,9 @@ the Docs.
   `crates.io` 403 — the manifest and the crate README both say so.
 - **Phase 8 — complete (P8.1–P8.3).** The built docs site is published on Read the Docs at
   <https://hesurrogate.readthedocs.io/en/latest/> (project `hesurrogate`, connected to
-  `mghasemi/HESurrogate` `main`, build succeeds with `fail_on_warning`).
+  `mghasemi/HESurrogate` `main`, build succeeds with `fail_on_warning`). A GitHub incoming
+  webhook (RTD integration `338496`, repo hook `729110761`, events push/pull_request/create/delete)
+  triggers builds on pushes to `main`; GitHub's ping delivery returned 200 OK.
   * **P8.1 — complete.** `notebooks/01_fhe_tabular_classification.ipynb`,
     `02_brevitas_qat_surrogate.ipynb`, `03_fhe_explainability_and_fidelity.ipynb`, each
     executed headlessly (`nbclient`, `allow_errors=False`, 0 errors) and shipped **without**

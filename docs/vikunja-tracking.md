@@ -95,7 +95,8 @@ Documentation is now a gate, not a release chore: `docs/` is a Sphinx + MyST sit
 API pages generated from the docstrings. Phase 8 closed the remaining content — the executed
 notebook suite (`docs/notebooks.md`), the deployment guide and the SKSurrogate migration guide
 — and the built site is hosted on Read the Docs at <https://hesurrogate.readthedocs.io/en/latest/>
-(project `hesurrogate`, connected to `mghasemi/HESurrogate`). The 2026-12-22 coverage audit added `docs/phase0-design.md`
+(project `hesurrogate`, connected to `mghasemi/HESurrogate`; GitHub webhook integration
+`338496` / repo hook `729110761` triggers builds on pushes to `main`). The 2026-12-22 coverage audit added `docs/phase0-design.md`
 and `docs/phase8-design.md`, expanded `phase1-3-design.md` to P1.1/P1.2/P1.3, refreshed
 `README.md` and `docs/index.md`, completed the API/Web UI pages and the deployment route
 inventory (commit `4ed9415`); `sphinx -W` builds clean.
