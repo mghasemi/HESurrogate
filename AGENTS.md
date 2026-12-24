@@ -93,9 +93,14 @@ current total.
 | 2 — nightly | `pytest -m "fhe_compile or fhe_execute"` | expensive compile, keygen, `fhe="execute"`, simulation-vs-encrypted bit-exactness |
 
 The API suite (`tests/api/`) follows the same tiers with two wrinkles. `tests/conftest.py`
-points `HESURROGATE_API_HOME` at a session-scoped temp directory *before* `api` is imported
-(the settings object resolves its root at import time), so the suite never writes into the
-repository's `var/`. And the API's fast tier legitimately spawns child processes and compiles
+points `HESURROGATE_API_HOME` at a *per-process* temp directory (a fresh `mkdtemp`, set
+unconditionally) *before* `api` is imported, so the suite never writes into the repository's
+`var/`. The assignment must stay unconditional: this file runs in the pytest master during
+collection **and** again inside every pytest-xdist worker, which inherits the master's
+environment. A shared home would let each worker's app instances reconcile (mark as
+`interrupted`) jobs that are running in *another* worker — the failure mode behind the 16
+`assert 'interrupted' == 'completed'` teardown errors when CI runs `-n auto`. And the API's fast
+tier legitimately spawns child processes and compiles
 millisecond circuits — that is what a job *is* — so "no compilation in Tier 1" does not hold
 for `tests/api/`; gate anything slower with `fhe_compile` / `fhe_execute` as usual
 (`tests/api/test_e2e_workflow.py` is `fhe_execute` because it keygens).

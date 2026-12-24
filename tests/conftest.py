@@ -19,11 +19,20 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 # --- control-plane storage ----------------------------------------------------------
-# ``api.config.settings`` resolves its root once, at import time. Point it at a
-# session-scoped temporary directory *before* anything imports ``api``, so the suite never
-# writes job records, logs or an auth database into the repository's ``var/``.
-os.environ.setdefault(
-    "HESURROGATE_API_HOME", tempfile.mkdtemp(prefix="hesurrogate-api-home-")
+# ``api.config.settings`` resolves its root once, at import time. Point it at a fresh
+# temporary directory *before* anything imports ``api``, so the suite never writes job
+# records, logs or an auth database into the repository's ``var/``.
+#
+# The assignment must be unconditional (not ``setdefault``): this file is imported by the
+# pytest master during collection AND again inside every pytest-xdist worker subprocess,
+# which inherits the master's environment. With ``setdefault``, all workers shared the
+# master's home directory — and since every ``create_app()`` reconciles stale job records
+# (marking anything ``queued``/``running`` that is not live in *this* process as
+# ``interrupted``), each worker's app instances marked other workers' running jobs dead.
+# A per-process mkdtemp keeps the stores isolated; the xdist worker id lands in the name
+# so leftover directories are traceable (``PYTEST_XDIST_WORKER`` is unset when serial).
+os.environ["HESURROGATE_API_HOME"] = tempfile.mkdtemp(
+    prefix=f"hesurrogate-api-home-{os.environ.get('PYTEST_XDIST_WORKER', 'serial')}-"
 )
 
 
