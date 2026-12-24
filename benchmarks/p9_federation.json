@@ -1,0 +1,93 @@
+{
+  "bundle": {
+    "bytes": {
+      "client.zip": 4853,
+      "preprocessor.joblib": 946,
+      "quantized_model.joblib": 6837,
+      "server.zip": 3261
+    },
+    "compile_s": 0.40165,
+    "programmable_bootstrap_count": 36,
+    "register_s": 0.030105,
+    "task": "p9-federation",
+    "version": "e9bdbba3b7664096a1f015d59ec68436"
+  },
+  "clients": [
+    {
+      "decrypt_s_per_row": [
+        0.001237,
+        0.001118
+      ],
+      "encrypt_s_per_row": [
+        0.055844,
+        0.070362
+      ],
+      "evaluation_key_bytes": 37731224,
+      "http_roundtrip_s_per_row": [
+        1.261845,
+        0.140948
+      ],
+      "key_uid": "2597efbcc385495f882d0445d0b607ef",
+      "keygen_s": 0.518945,
+      "labels": [
+        1,
+        1
+      ],
+      "labels_match_simulate": true,
+      "name": "client-a"
+    },
+    {
+      "decrypt_s_per_row": [
+        0.001277,
+        0.001149
+      ],
+      "encrypt_s_per_row": [
+        0.057813,
+        0.072723
+      ],
+      "evaluation_key_bytes": 37731224,
+      "http_roundtrip_s_per_row": [
+        0.294892,
+        0.18016
+      ],
+      "key_uid": "eb2667f4501944bd8ee96c426ac5c11f",
+      "keygen_s": 0.557041,
+      "labels": [
+        1,
+        1
+      ],
+      "labels_match_simulate": true,
+      "name": "client-b"
+    }
+  ],
+  "host": {
+    "features": 4,
+    "numpy": "1.26.4",
+    "python": "3.11.15",
+    "rows_per_client": 2,
+    "seed": 0
+  },
+  "key_load": {
+    "cache_stats": {
+      "bytes": 37731224,
+      "enabled": true,
+      "entries": 1,
+      "evictions": 0,
+      "hits": 1,
+      "limit_bytes": 268435456,
+      "misses": 1,
+      "skips": 0
+    },
+    "cached_vs_first_ratio": 0.64295,
+    "deserialize_s_median": 0.045608,
+    "deserialize_s_runs": [
+      0.046497,
+      0.045605,
+      0.045608
+    ],
+    "outputs_agree": true,
+    "rows": 1,
+    "server_run_cached_s": 0.225649,
+    "server_run_first_s": 0.350959
+  }
+}
