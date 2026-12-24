@@ -19,6 +19,7 @@ migration-from-sksurrogate
 notebooks
 api-design
 guides/cohort-eda
+guides/multi-client
 phase0-design
 phase1-3-design
 phase2-design
@@ -148,6 +149,7 @@ task: {doc}`migration-from-sksurrogate`.
 | {doc}`phase8-design` | example notebooks, benchmark suite and the documentation site |
 | {doc}`api-design` | control plane + serving plane layers, client workflow, measurements, gaps |
 | {doc}`guides/cohort-eda` | how to compare, link and report on multiple datasets (API + Web UI), method contracts and interpretation caveats |
+| {doc}`guides/multi-client` | client CLI (`fetch-specs` → `keygen` → `upload-key` → `encrypt` → `predict`), `.hepayloads` container format, batch SDK helpers and security notes |
 | {doc}`webui-design` | React/Vite SPA: page map, phases P0.1–P9, tests and Docker packaging |
 | {doc}`deployment` | artifacts, keys, routes, gates, exclusions, ops notes |
 | {doc}`migration-from-sksurrogate` | concept map, porting steps, what cannot migrate |

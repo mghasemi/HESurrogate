@@ -128,10 +128,13 @@ a compiled-concrete wheel.
    hesurrogate.federation.adapters
    hesurrogate.federation.aggregate
    hesurrogate.federation.dp
+   hesurrogate.federation.cli
 ```
 
 `api/federation.py` and `api/routers/federation.py` (host app, imported via `api.main`) expose
-the import routes documented in {doc}`../federation-design` §F1.
+the import routes documented in {doc}`../federation-design` §F1. The client CLI and
+`.hepayloads` container are documented in {doc}`../guides/multi-client` and
+{doc}`../federation-design` §F4.
 
 `api/` (FastAPI control plane), `webui/` (React/Vite SPA; legacy single-file dashboard in
 `webui/legacy/index.html`) and `hesurrogate_mcp/`

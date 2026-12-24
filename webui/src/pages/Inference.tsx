@@ -169,6 +169,19 @@ API = "${apiBase}"
 TASK, REF = "${task}", "${effectiveRef}"
 HEADERS = {"X-API-Key": os.environ.get("HESURROGATE_API_KEY", "")}  # {} if auth is off
 
+# --- Same flow from the CLI (no encryption ever happens in a browser) ---
+# hesurrogate-client fetch-specs --api $API --task $TASK --ref $REF --out /tmp/he-client-specs
+# hesurrogate-client keygen --specs /tmp/he-client-specs
+# hesurrogate-client upload-key --api $API --task $TASK --ref $REF \\
+#     --specs /tmp/he-client-specs --key-uid-out /tmp/key-uid.json
+# hesurrogate-client encrypt --specs /tmp/he-client-specs --csv rows.csv \\
+#     --out rows.hepayloads        # ciphertext-only ZIP: request.json (schema hash, key
+#                                  # set id, row count, created-at) + row-NNNNNN.bin
+# hesurrogate-client predict --api $API --task $TASK --ref $REF \\
+#     --specs /tmp/he-client-specs --csv rows.csv --out out.csv \\
+#     --key-uid <uid> --proba      # labels + proba_<class> columns, decrypted locally
+# hesurrogate-client status --specs /tmp/he-client-specs
+
 # 1. Client-only specs (never server.zip); keys are generated locally.
 specs = requests.get(f"{API}/api/models/{TASK}/{REF}/client-specs", headers=HEADERS).content
 directory = pathlib.Path("/tmp/he-client-specs")
@@ -196,6 +209,12 @@ def send(request):
 
 rows = np.zeros((1, client.n_features))  # replace with your client feature row(s)
 labels = client.predict(rows, send)     # decrypted locally
+
+# Batch/streaming helpers (chunked by max_rows; one HTTP request per chunk):
+# labels = client.predict_batch(rows, send, chunk_size=client.max_rows, proba=False)
+# Ciphertext-only dataset container (.hepayloads = request.json + row-NNNNNN.bin):
+# meta = client.write_hepayloads(rows, "/tmp/rows.hepayloads")
+# payloads = client.load_hepayloads("/tmp/rows.hepayloads")  # schema/version/key bound
 
 # Raw circuit outputs (if your client-side telemetry wants scores):
 request = client.prepare_request(rows)

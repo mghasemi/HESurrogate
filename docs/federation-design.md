@@ -298,6 +298,61 @@ releases; composition accounting across them is the operator's responsibility in
 `tests/api/test_federation_aggregate.py` (now 8: DP draft + compile + run-config/report/gates
 label, refusal matrix). Fast tier 474 → **488**, Tier-2 16, total 490 → **504** collected.
 
+## F4 — client CLI, dataset/row encryption, batch inference
+
+**What landed.** `hesurrogate/federation/cli.py` (console script `hesurrogate-client`,
+declared under `[project.scripts]` in `pyproject.toml`), SDK additions in
+`hesurrogate/runtime/client/client.py` (`encrypt_rows`, `predict_batch`,
+`write_hepayloads`, `load_hepayloads`, module-level `read_hepayloads`,
+`HEPayloadsError`, `HEPAYLOADS_SCHEMA_VERSION`), the Inference-page copyable snippet
+updated with the CLI commands and `.hepayloads` format, and
+`docs/guides/multi-client.md`.
+
+**CLI subcommands (all wrap `HEModelClient`, no browser encryption).**
+- `fetch-specs --api URL --task T --ref R --out DIR` — GET the client-only archive,
+  validate the exact allow-list (`client.zip`, `preprocessor.joblib`, `manifest.json`,
+  `README.txt`), unpack into a staging dir and rename; refuses traversal/extra members,
+  missing required members, and a non-empty `--out`.
+- `keygen --specs DIR [--force]` — generate/reuse the key pair locally; prints key dir
+  and key-set id, never private key material.
+- `upload-key --api URL --task T --ref R --specs DIR --key-uid-out FILE` — POST
+  `evaluation_keys()` only as `application/octet-stream`; records `key_uid` metadata in
+  JSON and prints it; refuses if no key set exists.
+- `encrypt --specs DIR --csv FILE --out FILE.hepayloads` — write the ciphertext-only
+  container; metadata JSON printed, no feature values.
+- `predict --api URL --task T --ref R --specs DIR --csv FILE --out out.csv
+  [--key-uid UID] [--proba] [--chunk-size N]` — chunked encrypt → multipart POST
+  (`key_uid` field or inline `evaluation_keys` part) → local decrypt → CSV with
+  `prediction` (and `proba_<class>` columns with `--proba`, classifier only).
+- `status --specs DIR` — local health + schema hash; never touches key material.
+Auth: `HESURROGATE_API_KEY` env or `--api-key-file FILE`; sent only as `X-API-Key` and
+never printed (verified for success and HTTP-error paths).
+
+**`.hepayloads` container.** ZIP of `request.json` plus `row-NNNNNN.bin` ciphertexts.
+`request.json` carries exactly `schema_version` (`"1"`), `schema_sha256` (canonical
+hash of task/classes/n_features/feature_names), `key_set_id`, `row_count`,
+`created_at`, `task_name`, `model_version`. The reader validates an exact member
+allow-list (any extra member — e.g. a plaintext CSV or pickle — is refused by name),
+no duplicate names, no directories, no encrypted zip members, a 1 GiB uncompressed
+cap, JSON shape/types with no unknown fields, every row present and non-empty, and ZIP
+CRC/central-directory integrity (truncated archives fail). `load_hepayloads` binds the
+archive to the loaded client's schema hash, task, model version and key set.
+
+**Batch helpers.** `encrypt_rows(X)` chunks inputs larger than `max_rows` into
+`max_rows`-sized batches and returns one ciphertext per row in order;
+`predict_batch(X, send, chunk_size=None, proba=False)` streams chunks (one
+`EncryptedRequest` per chunk, immediate decryption; `chunk_size` must be `1..max_rows`),
+returning labels, probabilities or regression values. `max_rows` is a per-chunk/per-
+request bound, not a dataset bound.
+
+**Tests.** `tests/federation/test_cli.py` (7 fast: parser/entry point, status, fetch
+specs extraction/refusals/auth/HTTP error, keygen reuse/force, upload-key payload +
+uid file, encrypt, predict labels/proba/transport/HTTP error) and 6 new client tests in
+`tests/runtime/test_client.py` (5 fast with a stub CPU client for chunking, batch
+streaming, container round-trip/binding/refusals/byte cap; 1 `fhe_execute` real
+encrypted batch + container round-trip). Fast tier 488 → **500**, Tier-2 16 → **17**,
+total 504 → **517** collected.
+
 ## Deliberate non-goals
 
 - No training on encrypted data, no DP-SGD, no local DP, no secure aggregation, no threshold or
@@ -309,8 +364,12 @@ label, refusal matrix). Fast tier 474 → **488**, Tier-2 16, total 490 → **50
 
 ## Honest gaps
 
-- F4–F6 are not implemented yet. The client CLI, UI and benchmark phases are specified in
-  the plan and tracked in Vikunja project 45; F0–F3 above are the current boundary.
+- F5–F6 are not implemented yet. Multi-client serving verification, the Federation UI
+  and the benchmark snapshot are specified in the plan and tracked in Vikunja project 45;
+  F0–F4 above are the current boundary.
+- The `.hepayloads` container is a transport artifact (there is no server endpoint that
+  ingests the archive itself yet); the CLI `predict` command encrypts CSV rows on the fly.
+  `fetch-specs` requires an archive member set limited to the four client-specs files.
 - Aggregated `torch_state` cards exist in the core but cannot compile through the API draft
   yet (`card_to_fhe_estimator` supports linear/tree only).
 - DP covers one released averaged parameter vector only; repeated releases need the

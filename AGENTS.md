@@ -81,9 +81,9 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-23, measured on the dev host): **488** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute"`), **16** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **504** collected; plus **76** Vitest tests (12 files) in `webui/`.
+Current suite size (2026-12-23, measured on the dev host): **500** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute"`), **17** Tier-2 tests
+(`fhe_compile`/`fhe_execute`), **517** collected; plus **76** Vitest tests (12 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -490,7 +490,7 @@ the Docs.
   snapshot `benchmarks/api_cohort.json` (`benchmarks/api_cohort.py`). Known limits:
   same-task cohorts only (cross-task refs deferred), joint pairwise p-values uncorrected,
   two-column composite keys only, no fuzzy/probabilistic linkage, PDF needs LuaLaTeX.
-- **Federation plan (Vikunja project 45) — F0–F3 complete; F4–F6 open.**
+- **Federation plan (Vikunja project 45) — F0–F4 complete; F5–F6 open.**
   `hesurrogate_federation_implementation_plan.md` (repo root, git-ignored) specifies the
   multi-client ecosystem: restricted `.modelcard` import (JSON + `.npz`, no pickle),
   plaintext aggregation (`mean`/`forest_union`), opt-in one-shot Gaussian DP on released
@@ -534,6 +534,16 @@ the Docs.
   (8), `test_aggregate.py` (14, +4 DP), `tests/api/test_federation_aggregate.py` (8, +2 DP).
   DP covers one released parameter vector only; no DP trees, no DP-SGD, no composition
   accounting across repeated releases.
+  **F4** landed `hesurrogate/federation/cli.py` + `[project.scripts] hesurrogate-client`
+  (`fetch-specs`, `keygen`, `upload-key`, `encrypt`, `predict`, `status`; auth env/file;
+  strict client-specs allow-list extraction; JSON metadata only, never key material),
+  SDK `HEModelClient.encrypt_rows` / `predict_batch` / `write_hepayloads` /
+  `load_hepayloads` + `read_hepayloads` (.hepayloads ZIP: `request.json` with schema hash,
+  key-set id, row count, created-at + `row-NNNNNN.bin`; exact member allow-list, no
+  plaintext member, CRC/truncation checks, schema/version/key-set binding), and
+  `docs/guides/multi-client.md` + Inference snippet. Tests: `tests/federation/test_cli.py`
+  (7 fast), `tests/runtime/test_client.py` (+5 fast with a stub CPU client, +1
+  `fhe_execute` real batch/container round-trip). Fast 488 → 500, Tier-2 16 → 17.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

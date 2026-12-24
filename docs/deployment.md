@@ -122,6 +122,18 @@ for path, ops in sorted(schema['paths'].items()):
 `GET/POST /api/experiments` and `GET /api/registry/{task}/{version}` are the **legacy dashboard**
 surface kept by `api/routers/legacy.py` for the Phase-6 single-file dashboard
 (`webui/legacy/index.html`); the domain routes above back the React SPA and are the ones to use.
+
+## Client CLI and dataset encryption
+
+The `hesurrogate-client` console script wraps `HEModelClient` on the client side:
+`fetch-specs` → `keygen` → `upload-key` → `encrypt` → `predict` → `status`, with auth
+from `HESURROGATE_API_KEY` or `--api-key-file` (the key is sent only as `X-API-Key`).
+Encryption always happens on the client (never in a browser); `encrypt` writes a
+ciphertext-only `.hepayloads` ZIP (`request.json` metadata + `row-NNNNNN.bin`
+ciphertexts) and `predict` posts ciphertexts to `/api/inference/{task}/{ref}/predict-fhe`
+and decrypts locally. See {doc}`guides/multi-client` for the transcript, container
+rules and failure modes.
+
 `server.zip` is never served to a client: `client-specs` carries `client.zip`, the preprocessor
 and the manifest, and nothing else.
 
