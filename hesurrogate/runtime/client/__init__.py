@@ -10,17 +10,23 @@ and evaluation keys cross to the server.
 """
 
 from hesurrogate.runtime.client.client import (
+    HEPAYLOADS_SCHEMA_VERSION,
     ClientError,
     EncryptedRequest,
     FeatureSchemaError,
     HEModelClient,
+    HEPayloadsError,
     Transport,
+    read_hepayloads,
 )
 
 __all__ = [
+    "HEPAYLOADS_SCHEMA_VERSION",
     "ClientError",
     "EncryptedRequest",
     "FeatureSchemaError",
     "HEModelClient",
+    "HEPayloadsError",
     "Transport",
+    "read_hepayloads",
 ]

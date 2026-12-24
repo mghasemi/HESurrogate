@@ -14,9 +14,16 @@ choice: a ``(3, 4)`` array is refused by the compiled circuit's own input valida
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import re
+import tempfile
+import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -36,11 +43,31 @@ __all__ = [
     "EncryptedRequest",
     "FeatureSchemaError",
     "HEModelClient",
+    "HEPayloadsError",
+    "HEPAYLOADS_SCHEMA_VERSION",
     "Transport",
+    "read_hepayloads",
 ]
 
 #: Sends an encrypted request to the server and returns the framed response.
 Transport = Callable[["EncryptedRequest"], Any]
+
+#: Schema version of the ``.hepayloads`` container (see :func:`read_hepayloads`).
+HEPAYLOADS_SCHEMA_VERSION = "1"
+
+#: Hard cap on the total uncompressed bytes a ``.hepayloads`` archive may declare.
+MAX_HEPAYLOAD_BYTES = 1024 * 1024 * 1024
+
+_PAYLOAD_ROW = re.compile(r"^row-(\d{6,})\.bin$")
+_HEPAYLOAD_KEYS = {
+    "schema_version",
+    "schema_sha256",
+    "key_set_id",
+    "row_count",
+    "created_at",
+    "task_name",
+    "model_version",
+}
 
 
 class ClientError(RuntimeError):
@@ -49,6 +76,10 @@ class ClientError(RuntimeError):
 
 class FeatureSchemaError(ClientError, ValueError):
     """The features do not match the schema the bundle was fitted on."""
+
+
+class HEPayloadsError(ClientError, ValueError):
+    """A ``.hepayloads`` archive is malformed, truncated or not ciphertexts only."""
 
 
 @dataclass(frozen=True)
@@ -147,6 +178,18 @@ class HEModelClient:
             or (self.manifest.get("extra") or {}).get("model_version")
             or "unknown"
         )
+        self.schema_sha256 = hashlib.sha256(
+            json.dumps(
+                {
+                    "task": self.task,
+                    "classes": self.classes,
+                    "n_features": self.n_features,
+                    "feature_names": self.feature_names,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
         self.max_rows = int(max_rows)
         if self.max_rows < 1:
             raise ClientError("max_rows must be a positive integer")
@@ -327,6 +370,146 @@ class HEModelClient:
         )
         return request
 
+    @staticmethod
+    def _chunk(X: Any, start: int, stop: int) -> Any:
+        if hasattr(X, "iloc"):
+            return X.iloc[start:stop]
+        return np.asarray(X)[start:stop]
+
+    def encrypt_rows(self, X: Any) -> list[bytes]:
+        """Encrypt every row to one serialized ciphertext (supports large datasets).
+
+        Side of the FHE boundary: **client** (plaintext in, ciphertexts out). ``X`` may be
+        larger than ``max_rows``: it is split into chunks of at most ``max_rows`` rows,
+        each chunk is transformed and encrypted row by row, and the payloads are returned
+        in input order. This returns raw ciphertext bytes only — no evaluation keys and
+        no request frame (use :meth:`prepare_request` for one wire request, or
+        :meth:`write_hepayloads` for a ``.hepayloads`` archive).
+
+        Raises:
+            ClientError: If no key set exists yet.
+            FeatureSchemaError: On empty input or a schema violation in any chunk.
+        """
+        if self.key_set_id is None:
+            raise ClientError(
+                "no key set for this bundle: call generate_keys() before encrypting"
+            )
+        n_rows = len(X)
+        if n_rows < 1:
+            raise FeatureSchemaError("a request must carry at least one row")
+        cpu_client = self._cpu_client()
+        payloads: list[bytes] = []
+        for start in range(0, n_rows, self.max_rows):
+            stop = min(start + self.max_rows, n_rows)
+            transformed = self.transform(self._chunk(X, start, stop))
+            for index in range(transformed.shape[0]):
+                serialized = cpu_client.quantize_encrypt_serialize(
+                    transformed[index : index + 1]
+                )
+                if isinstance(serialized, tuple):  # pragma: no cover - multi-output circuit
+                    if len(serialized) != 1:
+                        raise ClientError(
+                            "this circuit returns several outputs; the HESurrogate wire "
+                            "format carries one ciphertext per row"
+                        )
+                    serialized = serialized[0]
+                payloads.append(bytes(serialized))
+            self._hook(
+                self.on_request,
+                {
+                    "event": "request",
+                    "row_index": list(range(start, stop)),
+                    "n_rows": int(transformed.shape[0]),
+                    "feature_names": self.feature_names,
+                    "fingerprint": inputset_fingerprint(transformed),
+                    "feature_bounds": {
+                        "min": np.asarray(transformed, dtype=float).min(axis=0).tolist(),
+                        "max": np.asarray(transformed, dtype=float).max(axis=0).tolist(),
+                    },
+                    "task": self.task,
+                    "task_name": self.task_name,
+                    "model_version": self.model_version,
+                },
+            )
+        return payloads
+
+    def write_hepayloads(
+        self, X: Any, path: str | Path, *, created_at: str | None = None
+    ) -> dict[str, Any]:
+        """Encrypt every row and write a ciphertext-only ``.hepayloads`` archive.
+
+        Side of the FHE boundary: **client**. The archive is a ZIP containing
+        ``request.json`` (schema version, schema hash, key-set id, row count, created-at,
+        task name, model version — never feature names/values) and ``row-NNNNNN.bin``
+        ciphertexts. Written atomically next to the target path. Returns the recorded
+        metadata plus ``path``.
+        """
+        if self.key_set_id is None:
+            raise ClientError(
+                "no key set for this bundle: call generate_keys() before encrypting"
+            )
+        payloads = self.encrypt_rows(X)
+        meta = {
+            "schema_version": HEPAYLOADS_SCHEMA_VERSION,
+            "schema_sha256": self.schema_sha256,
+            "key_set_id": str(self.key_set_id),
+            "row_count": len(payloads),
+            "created_at": created_at or datetime.now(timezone.utc).isoformat(),
+            "task_name": self.task_name,
+            "model_version": self.model_version,
+        }
+        _validate_request_meta(meta)
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        handle, temporary = tempfile.mkstemp(
+            prefix=f"{target.name}.", suffix=".tmp", dir=target.parent
+        )
+        os.close(handle)
+        try:
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_STORED) as archive:
+                archive.writestr(
+                    "request.json", json.dumps(meta, sort_keys=True, indent=2) + "\n"
+                )
+                for index, payload in enumerate(payloads):
+                    archive.writestr(f"row-{index:06d}.bin", payload)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return {"path": str(target), **meta}
+
+    def load_hepayloads(self, path: str | Path) -> list[bytes]:
+        """Read a ``.hepayloads`` archive and verify it belongs to this client.
+
+        Side of the FHE boundary: **client**. The archive is validated structurally by
+        :func:`read_hepayloads`; then its schema hash, key-set id (when keys exist) and
+        model version must match this client, so payloads cannot be silently decrypted
+        under another circuit or private key.
+        """
+        meta, payloads = read_hepayloads(path)
+        if meta["schema_sha256"] != self.schema_sha256:
+            raise HEPayloadsError(
+                "payloads schema hash does not match this client's feature schema; the "
+                "archive was encrypted for a different preprocessor/feature order"
+            )
+        if meta["model_version"] != self.model_version:
+            raise HEPayloadsError(
+                f"payloads were encrypted for model version {meta['model_version']!r}, "
+                f"but this client holds {self.model_version!r}"
+            )
+        if meta["task_name"] != self.task_name:
+            raise HEPayloadsError(
+                f"payloads were encrypted for task {meta['task_name']!r}, "
+                f"but this client holds {self.task_name!r}"
+            )
+        current = self.key_set_id
+        if current is not None and meta["key_set_id"] != current:
+            raise HEPayloadsError(
+                f"payloads were encrypted with key set {meta['key_set_id']!r}, but this "
+                f"client holds key set {current!r}; the private key cannot decrypt them"
+            )
+        return payloads
+
     # ------------------------------------------------------------------ decrypt
     def decrypt(self, response: bytes | RemoteResponse, *, n_rows: int | None = None) -> np.ndarray:
         """Decrypt and dequantise a framed response into raw circuit outputs.
@@ -402,6 +585,60 @@ class HEModelClient:
         request = self.prepare_request(X)
         return self.decrypt(send(request), n_rows=request.n_rows)
 
+    def predict_batch(
+        self,
+        X: Any,
+        send: Transport,
+        *,
+        chunk_size: int | None = None,
+        proba: bool = False,
+    ) -> np.ndarray:
+        """Encrypt, send and decrypt an arbitrary batch in streamed chunks.
+
+        Side of the FHE boundary: **client** transformation/encryption/decryption around a
+        server transport call. ``chunk_size`` defaults to ``max_rows`` and may not exceed
+        it; each chunk becomes one :class:`EncryptedRequest`, ``send`` is called once per
+        chunk and its response is decrypted immediately, so only one chunk of ciphertexts
+        is decrypted in memory at a time. Returns labels for a classifier
+        (``proba=False``), class probabilities (``proba=True``) or regression values.
+
+        Raises:
+            ClientError: ``proba=True`` on a regressor, or an invalid ``chunk_size``.
+            FeatureSchemaError: On empty input or any chunk's schema violation.
+        """
+        if proba and self.task != "classifier":
+            raise ClientError("proba=True needs a classifier bundle")
+        n_rows = len(X)
+        if n_rows < 1:
+            raise FeatureSchemaError("a request must carry at least one row")
+        if chunk_size is None:
+            stride = min(n_rows, self.max_rows)
+        else:
+            if (
+                isinstance(chunk_size, bool)
+                or not isinstance(chunk_size, int)
+                or chunk_size < 1
+            ):
+                raise ClientError("chunk_size must be a positive integer")
+            if chunk_size > self.max_rows:
+                raise ClientError(
+                    f"chunk_size={chunk_size} exceeds max_rows={self.max_rows}; lower "
+                    "chunk_size or raise max_rows deliberately"
+                )
+            stride = chunk_size
+        outputs: list[np.ndarray] = []
+        for start in range(0, n_rows, stride):
+            chunk = self._chunk(X, start, min(start + stride, n_rows))
+            request = self.prepare_request(chunk)
+            values = self.decrypt(send(request), n_rows=request.n_rows)
+            if self.task == "classifier" and not proba:
+                outputs.append(self._labels(values))
+            elif self.task == "classifier":
+                outputs.append(values)
+            else:
+                outputs.append(values[:, 0])
+        return np.concatenate(outputs, axis=0)
+
     # -------------------------------------------------------------------- hooks
     def _hook(self, hook: Callable[[dict[str, Any]], None] | None, context: dict[str, Any]) -> None:
         if hook is None:
@@ -418,3 +655,133 @@ class HEModelClient:
             f"HEModelClient({self.task_name}@{self.model_version}, task={self.task}, "
             f"features={self.n_features}, keys={'yes' if self.key_set_id else 'no'})"
         )
+
+    # ------------------------------------------------------------------ payloads
+
+
+def _validate_request_meta(meta: Any) -> dict[str, Any]:
+    """Validate the ``request.json`` metadata of a ``.hepayloads`` container."""
+    if not isinstance(meta, dict):
+        raise HEPayloadsError("request.json must be a JSON object")
+    names = set(meta)
+    missing = sorted(_HEPAYLOAD_KEYS - names)
+    extra = sorted(names - _HEPAYLOAD_KEYS)
+    if missing:
+        raise HEPayloadsError(
+            f"request.json is missing fields: {', '.join(missing)}"
+        )
+    if extra:
+        raise HEPayloadsError(
+            f"request.json has unexpected fields: {', '.join(extra)}"
+        )
+    if meta["schema_version"] != HEPAYLOADS_SCHEMA_VERSION:
+        raise HEPayloadsError(
+            f"unsupported .hepayloads schema_version {meta['schema_version']!r}; "
+            f"expected {HEPAYLOADS_SCHEMA_VERSION!r}"
+        )
+    schema_sha = meta["schema_sha256"]
+    if not isinstance(schema_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", schema_sha):
+        raise HEPayloadsError(
+            "request.json schema_sha256 must be a 64-character lowercase hex digest"
+        )
+    key_set = meta["key_set_id"]
+    if not isinstance(key_set, str) or not key_set.strip():
+        raise HEPayloadsError("request.json key_set_id must be a non-empty string")
+    row_count = meta["row_count"]
+    if isinstance(row_count, bool) or not isinstance(row_count, int) or row_count < 1:
+        raise HEPayloadsError("request.json row_count must be a positive integer")
+    if row_count > 1_000_000:
+        raise HEPayloadsError(
+            f"request.json row_count={row_count} exceeds the .hepayloads row cap"
+        )
+    if not isinstance(meta["created_at"], str) or not meta["created_at"].strip():
+        raise HEPayloadsError("request.json created_at must be a non-empty string")
+    for field in ("task_name", "model_version"):
+        if not isinstance(meta[field], str) or not meta[field].strip():
+            raise HEPayloadsError(f"request.json {field} must be a non-empty string")
+    return meta
+
+
+def read_hepayloads(path: str | Path) -> tuple[dict[str, Any], list[bytes]]:
+    """Read and validate a ``.hepayloads`` archive (client-side, ciphertext-only).
+
+    The archive must contain exactly ``request.json`` and ``row-NNNNNN.bin`` members in
+    row order. Membership is an allow-list: any extra member (a plaintext CSV, a pickled
+    object, a directory entry) is refused by name, as are duplicate names, encrypted zip
+    members, declared sizes above the byte cap, malformed metadata, a missing/extra row,
+    empty payloads and a corrupt or truncated archive (ZIP CRC / central-directory check).
+
+    Returns:
+        ``(request_metadata, payloads)`` with payloads in row order.
+
+    Raises:
+        HEPayloadsError: On any structural or integrity failure.
+    """
+    source = Path(path)
+    if not source.is_file():
+        raise HEPayloadsError(f"{source} is not a file")
+    try:
+        with zipfile.ZipFile(source) as archive:
+            infos = archive.infolist()
+            names = [info.filename for info in infos]
+            if len(names) != len(set(names)):
+                raise HEPayloadsError("archive contains duplicate member names")
+            for info in infos:
+                if info.is_dir():
+                    raise HEPayloadsError(
+                        f"directories are not allowed in .hepayloads: {info.filename!r}"
+                    )
+                if info.flag_bits & 0x1:
+                    raise HEPayloadsError(
+                        f"encrypted zip member {info.filename!r} is not supported"
+                    )
+            if "request.json" not in names:
+                raise HEPayloadsError("archive is missing request.json")
+            declared = sum(info.file_size for info in infos)
+            if declared > MAX_HEPAYLOAD_BYTES:
+                raise HEPayloadsError(
+                    f"archive declares {declared} uncompressed bytes; "
+                    f"the limit is {MAX_HEPAYLOAD_BYTES}"
+                )
+            try:
+                raw_meta = archive.read("request.json")
+            except (zipfile.BadZipFile, OSError, RuntimeError, zlib.error) as error:
+                raise HEPayloadsError(f"corrupt request.json: {error}") from error
+            try:
+                meta = _validate_request_meta(json.loads(raw_meta.decode("utf-8")))
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise HEPayloadsError(f"request.json is not valid JSON: {error}") from error
+            row_count = meta["row_count"]
+            expected = {f"row-{index:06d}.bin" for index in range(row_count)}
+            allowed = expected | {"request.json"}
+            unexpected = sorted(set(names) - allowed)
+            if unexpected:
+                raise HEPayloadsError(
+                    "archive contains members other than request.json and row-*.bin: "
+                    + ", ".join(repr(name) for name in unexpected)
+                )
+            missing = sorted(expected - set(names))
+            if missing:
+                raise HEPayloadsError(
+                    "archive is missing row payloads: " + ", ".join(missing)
+                )
+            payloads: list[bytes] = []
+            for index in range(row_count):
+                member = f"row-{index:06d}.bin"
+                try:
+                    data = archive.read(member)
+                except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, RuntimeError,
+                        zlib.error) as error:
+                    raise HEPayloadsError(
+                        f"corrupt or truncated payload {member}: {error}"
+                    ) from error
+                if not data:
+                    raise HEPayloadsError(f"payload {member} is empty")
+                payloads.append(data)
+            return meta, payloads
+    except zipfile.BadZipFile as error:
+        raise HEPayloadsError(
+            f"{source} is not a readable .hepayloads archive: {error}"
+        ) from error
+    except OSError as error:
+        raise HEPayloadsError(f"could not read {source}: {error}") from error
