@@ -428,7 +428,7 @@ Fast tier 500 → **506**, Tier-2 17, total 517 → **523** collected.
 - **F6.3** synced `docs/deployment.md` (federation route table + provenance/DP note),
   `docs/architecture.md` (federation plane paragraph + package row), `README.md`,
   `docs/index.md`, `docs/api/index.md`, `docs/webui-design.md` (page map + F6.4 section),
-  `AGENTS.md`, `docs/vikunja-tracking.md`.
+  `AGENTS.md`.
 - **F6.4** `webui/src/pages/Federation.tsx` + `webui/src/api/federation.ts` (+ types in
   `api/types.ts`): imports table (party, family, schema hash, bytes, uploader, time), upload
   `.modelcard` with validation errors surfaced, aggregation form (strategy, party weights for

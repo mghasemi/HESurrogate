@@ -10,7 +10,7 @@ stops rendering or a page missing from a toctree fails CI rather than rotting qu
 
 Two deliberate choices:
 
-* **MyST, not reStructuredText, for prose.** The per-phase design notes are Markdown and
+* **MyST, not reStructuredText, for prose.** The guide pages are Markdown and
   are written to be read on their own (in the repo, in a PR). MyST renders them
   unchanged, so there is one source per page and no conversion step to drift.
 * **The FHE stack is mocked when absent.** ``import hesurrogate`` does not import
@@ -151,6 +151,6 @@ copybutton_prompt_text = "$ "
 
 # ------------------------------------------------------------------ link checking
 linkcheck_ignore = [
-    r"http://192\.168\.\d+\.\d+.*",  # the local Vikunja host, unreachable off-LAN
+    r"http://192\.168\.\d+\.\d+.*",  # local LAN host, unreachable off-LAN
 ]
 nitpicky = False

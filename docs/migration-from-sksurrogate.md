@@ -30,7 +30,7 @@ not migrate and where they go instead.
 | `model.fit(...); model.predict(X)` | `pipeline.fit(...); pipeline.compile(X); pipeline.predict_simulate(X)` | there are now three claims: `predict_clear`, `predict_simulate`, `predict_fhe` — `predict` is plaintext by default and never inferred |
 | `ModelBundle` / `save_bundle` / `load_bundle` | `HEModelBundle` / `save_he_bundle` / `load_he_bundle` | a directory of `client.zip` + `server.zip` + preprocessor + manifest, not a single file; the circuit is architecture-bound |
 | `ModelRegistry` promotion | `HEModelRegistry` promotion | **blocked** across architectures (the circuit is machine code), with an explicit re-compilation hook |
-| `check_bundle_quality` | `verify_he_bundle` + the Phase 3 release gate | checksums, architecture, and plaintext-vs-simulated-vs-encrypted decisions over two keygens |
+| `check_bundle_quality` | `verify_he_bundle` + the verification gate ({doc}`guides/compiling-and-verification`) | checksums, architecture, and plaintext-vs-simulated-vs-encrypted decisions over two keygens |
 | `InferenceMonitor`, `drift_report` (server side) | client SDK hooks (`HEModelClient.on_request` / `on_response`) | the server has no plaintext, so monitoring moves to the side that sees it |
 | `RetrainingJob` | the optimisation plane | retraining is plaintext; it produces a new bundle, it does not run next to a circuit |
 | `StackingEstimator` / `build_ensemble` | compile one ensemble into one circuit (e.g. `RandomForestClassifier`) | heterogeneous stacking needs plaintext member outputs, which the split forbids |

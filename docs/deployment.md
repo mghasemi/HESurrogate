@@ -16,7 +16,7 @@ manifest records which file is which:
 | `server.zip` | server | the compiled circuit, as an **MLIR** export (portable across hosts of the same architecture) |
 | `quantized_model.joblib` | development | the terminal estimator's fitted state, used by the re-compilation hook |
 | `<name>.hebundle.manifest.json` | both | schema-v2 manifest: per-artifact SHA-256, provenance, known gaps |
-| `rust/` (optional) | Rust server | `server.zip` + a generated `Cargo.toml`/`src/main.rs` scaffold (Phase 7.1) |
+| `rust/` (optional) | Rust server | `server.zip` + a generated `Cargo.toml`/`src/main.rs` scaffold (see {doc}`guides/interoperability`) |
 
 The split is the security property, not a packaging detail: `client_preprocessor` runs
 **plaintext on the client**, `fhe_estimator` runs **encrypted on the server**, and nothing
@@ -226,7 +226,7 @@ for the per-client request budget.
    rather than warning about it.
 3. **Ciphertext format.** Only `concrete` bundles are accepted: on concrete-python 2.10 a
    TFHE-rs radix circuit compiles but cannot be simulated, executed or imported, so
-   `HEModelBundle.save` refuses to package one (see the Phase 7 note).
+   `HEModelBundle.save` refuses to package one (see {doc}`guides/interoperability`).
 4. **Size.** Request bodies are capped (`max_request_bytes`) and the client SDK caps row
    counts per request; a single oversized request must fail before the payload is parsed.
 

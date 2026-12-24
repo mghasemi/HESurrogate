@@ -144,10 +144,11 @@ the Docs.
 - Build: `env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs
   docs/_build/html` after `pip install -r requirements-docs.txt`. Read the Docs uses
   `.readthedocs.yaml` (`fail_on_warning: true`).
-- **Every phase lands a design note** at `docs/phase<N>-design.md` and one entry in the
-  toctree in `docs/index.md`. Skeleton: why the stage exists → decisions (chosen and
-  rejected) → a *measured* table → deliberate non-goals → honest gaps. Numbers come from a
-  run you did, never from the plan's prose.
+- **Published pages are user documentation.** Feature pages live under `docs/guides/` and
+  land one entry in the toctree in `docs/index.md`. Skeleton: what it does → usage (runnable
+  snippets with real API names) → reference tables → limitations. Measured numbers come from
+  a run you did, never from the plan's prose. Development plans, phase design notes and task
+  trackers stay out of the published pages.
 - **The API reference is generated**, one autosummary page per module from
   `docs/api/index.md`; never hand-write an API page. Adding a public module means adding
   one line there. `docs/api/_generated/` is build output (git-ignored).
@@ -157,7 +158,7 @@ the Docs.
 - `import hesurrogate` must stay free of `concrete`/`torch` **for the docs too**: `docs/conf.py`
   mocks whichever lazy backend is missing, so Read the Docs renders the reference without a
   compiled-concrete wheel. A module-scope FHE import breaks both CI and the docs build.
-- No timing or PBS-count claims in docstrings; those belong in the design note with the
+- No timing or PBS-count claims in docstrings; those belong in a guide table with the
   measurement attached.
 
 ## Git conventions
@@ -182,22 +183,22 @@ the Docs.
   `hesurrogate/adapters/neural.py` (`TorchPTQAdapter`, `BrevitasQATClassifier`/`Regressor`,
   `ONNXFHEAdapter` — the estimators whose `compile()` accepts `rounding_threshold_bits`).
   Hybrid models are *excluded* with a reason: they are a Phase 6 runtime construct, not a
-  terminal step. `docs/phase1-3-design.md`.
+  terminal step. `docs/guides/estimators-and-pipelines.md`.
 - **Phase 2 — complete (P2.1–P2.5).** `core/search_space.py` (FHE domains, structural forbidden
   rules, flat→`compile()` translation), `core/evaluation.py` (`FHEScoringPipeline`: fit-fold
   calibration, simulate scoring, failure telemetry), `core/objective.py` (`circuit_profile` over
   the **compiled** circuit + `FHEObjective` budgets), `core/search.py` (`FHESurrogateSearch`,
   `FHEAML` structural guard, `to_split_pipeline`). Design + measured numbers:
-  `docs/phase2-design.md`.
+  `docs/guides/fhe-aware-search.md`.
 - **Phase 3 — complete (P3.1–P3.3).** `compiler/stage.py`: `FHECompilerStage.calibrate/compile/
   verify`, `DebugArtifacts` capture, and the release gate that compares decisions *and* numeric
   outputs across plaintext / simulated / encrypted, with two keygens required for encrypted runs.
-  `docs/phase3-design.md`.
+  `docs/guides/compiling-and-verification.md`.
 - **Phase 4 — complete (P4.1–P4.4).** `bundle/he_bundle.py` (`.hebundle` directory:
   `preprocessor.joblib` + `quantized_model.joblib` + `client.zip` + `server.zip` + manifest,
   atomic write, per-artifact SHA-256, `verify_he_bundle`, `recompile`), `bundle/registry.py`
   (`HEModelRegistry` with architecture-**blocked** promotion and the recompilation hook),
-  `bundle/mlflow_adapter.py` (optional extra). `docs/phase4-design.md`.
+  `bundle/mlflow_adapter.py` (optional extra). `docs/guides/bundles-and-registry.md`.
 - **Phase 5 — complete (P5.1–P5.3).** `hesurrogate/explain/`: `predictor.py` (the single
   funnel and its four modes), `importance.py`, `ale.py`, `sensitivity.py` (Sobol/Morris via
   SALib, δ locally), `conformal.py`, `nested.py`, `fidelity.py` (float-vs-simulated agreement,
@@ -206,7 +207,7 @@ the Docs.
   Fixed in the same phase: `predict_clear` was documented as "unquantised" but executes
   concrete-ml's **quantised** graph with FHE disabled — `predict_float` /
   `predict_proba_float` / `float_representation` now expose the genuine float reference.
-  Design + measured numbers: `docs/phase5-design.md`, snapshot
+  Design + measured numbers: `docs/guides/explainability.md`, snapshot
   `benchmarks/p5_explainability.json`.
 - **Phase 6 — complete for the single-terminal-step runtime (P6.1–P6.4).**
   `runtime/protocol.py` (framed ciphertexts), `runtime/client/` (`HEModelClient`: schema
@@ -215,7 +216,7 @@ the Docs.
   thread policy, FastAPI host with `client-specs` / `predict-fhe`), `runtime/server/policy.py`
   (§6.4 exclusions as data), `control/` (experiment runner, bundle-fidelity helper,
   process hop), `api/` (control plane), `webui/legacy/index.html` (Phase-6 dashboard),
-  `hesurrogate_mcp/` (MCP tools). Design + measured numbers: `docs/phase6-design.md`,
+  `hesurrogate_mcp/` (MCP tools). Design + measured numbers: `docs/guides/serving.md`,
   snapshot `benchmarks/p6_serving.json`. Hybrid multi-segment models are **not** delivered:
   recorded as P6.2b with a dedicated-design entry condition.
 - **P6.2b.1 — complete.** `adapters/hybrid.py` (`HybridSplitPipeline`, `structure="hybrid"`),
@@ -224,7 +225,7 @@ the Docs.
   `runtime/client/hybrid.py` (`HybridClient`: owns the private key, loads the non-remote
   weights, refuses a full forward without a runtime) and `compiler/hybrid_stage.py`
   (calibration warnings + float-vs-simulated gate). Design + measured numbers:
-  `docs/phase6b-design.md`, snapshot `benchmarks/p6b_hybrid.json`. Three measured traps:
+  `docs/guides/hybrid-models.md`, snapshot `benchmarks/p6b_hybrid.json`. Three measured traps:
   concrete writes the **full** model next to the client model; the saved state dict lacks
   the remote segments' weights (so a plain `load_state_dict` fails and the client cannot
   run a full forward, even `fhe="disable"`); `init_client` is server-driven
@@ -241,7 +242,7 @@ the Docs.
   circuit tree must sit under `<model_name>/` or the segments look like models.
   Encrypted gate: `tests/hybrid/test_hybrid_encrypted.py` runs two keygens over a real
   socket and matches encrypted argmax to the simulated decision. Design + numbers:
-  `docs/phase6b-design.md` §7–§9, `benchmarks/p6b_hybrid_serving.json`.
+  `docs/guides/hybrid-models.md` §7–§9, `benchmarks/p6b_hybrid_serving.json`.
 - **P7.1 — complete; P7.2 — blocked upstream (entry condition on the tracker).**
   `bundle/rust_export.py`: `mlir_export_summary` (proves a `server.zip` is an MLIR export —
   concrete-ml's `FHEModelDev.save()` already defaults to `via_mlir=True`, so every bundle
@@ -259,7 +260,7 @@ the Docs.
   `predict(fhe="simulate")` raises, `predict(fhe="execute")` returns **wrong labels**, and
   `tfhers.bridge.import_value` panics (`the size limit has been reached`, exit 134) because
   the compiled circuit's input LWE dimension is 2048 while the radix keyset says 834/poly
-  2048. Bundle save refuses a radix circuit. Design + numbers: `docs/phase7-design.md`.
+  2048. Bundle save refuses a radix circuit. Design + numbers: `docs/guides/interoperability.md`.
   **The Rust crate is generated but never compiled**: no Rust toolchain on the host and
   `crates.io` 403 — the manifest and the crate README both say so.
 - **Phase 8 — complete (P8.1–P8.3).** The built docs site is published on Read the Docs at

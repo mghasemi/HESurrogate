@@ -1,5 +1,9 @@
 # HESurrogate
 
+[![Documentation](https://img.shields.io/badge/docs-hesurrogate.readthedocs.io-blue)](https://hesurrogate.readthedocs.io/en/latest/)
+
+**Documentation:** <https://hesurrogate.readthedocs.io/en/latest/>
+
 **A Concrete-ecosystem analogue of [SKSurrogate](https://github.com/mghasemi/sksurrogate) for
 privacy-preserving AutoML and surrogate optimization.**
 
@@ -130,7 +134,7 @@ shadows the project venv. Always invoke the interpreter directly, with `PYTHONPA
 
 ```bash
 env -u PYTHONPATH ./.venv/bin/python -m pytest -q
-env -u PYTHONPATH ./.venv/bin/jupyter lab        # Phase 8 notebooks
+env -u PYTHONPATH ./.venv/bin/jupyter lab        # example notebooks
 ```
 
 ## Run the control plane
@@ -165,7 +169,10 @@ serves `webui/dist` from :8013. Design and measurements:
 
 ## Documentation
 
-The Sphinx site lives in `docs/` (MyST Markdown; `-W` makes warnings fatal):
+Full documentation, published on Read the Docs:
+**<https://hesurrogate.readthedocs.io/en/latest/>**
+
+The Sphinx source lives in `docs/` (MyST Markdown; `-W` makes warnings fatal):
 
 ```bash
 env -u PYTHONPATH ./.venv/bin/python -m pip install -r requirements-docs.txt
@@ -175,21 +182,21 @@ env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs
 | Page | Covers |
 | :--- | :--- |
 | [`docs/architecture.md`](docs/architecture.md) | invariants, FHE boundary, the three claims, test tiers |
-| [`docs/phase0-design.md`](docs/phase0-design.md) | pinned environment, dependency tiers, dual-tier CI, Docker |
-| [`docs/phase1-3-design.md`](docs/phase1-3-design.md) | estimator catalogue, `SplitFHEPipeline`, torch/Brevitas/ONNX adapters |
-| [`docs/phase2-design.md`](docs/phase2-design.md) | FHE-aware surrogate search, profiler, objective, penalties |
-| [`docs/phase3-design.md`](docs/phase3-design.md) | calibration, compilation, verification gate |
-| [`docs/phase4-design.md`](docs/phase4-design.md) | `.hebundle` layout, provenance, architecture-gated registry |
-| [`docs/phase5-design.md`](docs/phase5-design.md) | simulated explainability, sensitivity, conformal, fidelity, reports |
-| [`docs/phase6-design.md`](docs/phase6-design.md) | client SDK, FHE runtime, control plane, wire protocol, exclusions |
-| [`docs/phase6b-design.md`](docs/phase6b-design.md) | hybrid multi-segment models, bundles, runtime and key policy |
-| [`docs/phase7-design.md`](docs/phase7-design.md) | Rust export and the TFHE-rs refusal (upstream-blocked) |
-| [`docs/phase8-design.md`](docs/phase8-design.md) | notebooks, benchmark suite, documentation site |
-| [`docs/federation-design.md`](docs/federation-design.md) | federation F0–F6: trust model, `.modelcard` import, aggregation + DP, client CLI, serving measurements, gaps |
+| [`docs/guides/installation.md`](docs/guides/installation.md) | setting up CPython 3.11 and the pinned FHE stack, dependency tiers, Docker, troubleshooting |
+| [`docs/guides/estimators-and-pipelines.md`](docs/guides/estimators-and-pipelines.md) | estimator catalogue, `SplitFHEPipeline`, prediction modes, torch/Brevitas/ONNX adapters |
+| [`docs/guides/fhe-aware-search.md`](docs/guides/fhe-aware-search.md) | FHE-aware search space, circuit profiler, objective, penalties |
+| [`docs/guides/compiling-and-verification.md`](docs/guides/compiling-and-verification.md) | calibration, compilation, verification gate |
+| [`docs/guides/bundles-and-registry.md`](docs/guides/bundles-and-registry.md) | `.hebundle` layout, provenance, recompilation, architecture-gated registry |
+| [`docs/guides/serving.md`](docs/guides/serving.md) | client SDK, FHE runtime, wire format, control plane, refused workflows |
+| [`docs/guides/hybrid-models.md`](docs/guides/hybrid-models.md) | hybrid multi-segment models, bundles, runtime and key policy |
+| [`docs/guides/explainability.md`](docs/guides/explainability.md) | simulated explainability, sensitivity, conformal intervals, fidelity reports |
+| [`docs/guides/interoperability.md`](docs/guides/interoperability.md) | Rust export and the TFHE-rs version gate |
+| [`docs/guides/examples-and-benchmarks.md`](docs/guides/examples-and-benchmarks.md) | example notebooks, benchmark suite, building the docs |
+| [`docs/federation-design.md`](docs/federation-design.md) | federation: trust model, `.modelcard` import, aggregation + DP, client CLI, serving measurements, gaps |
 | [`docs/api-design.md`](docs/api-design.md) | control plane + serving plane layers, client flow, measurements, gaps |
 | [`docs/guides/cohort-eda.md`](docs/guides/cohort-eda.md) | multi-dataset cohort EDA: compare, linkage, cohort reports (API + Web UI), method contracts, caveats |
 | [`docs/guides/multi-client.md`](docs/guides/multi-client.md) | end-to-end federation walkthrough: model cards → aggregate/DP → compile → gates → promote → client CLI/keys/inference, failure modes |
-| [`docs/webui-design.md`](docs/webui-design.md) | React/Vite SPA: phases P0.1–P9 plus the F6.4 Federation page, page map, cohort-EDA pages, tests, Docker |
+| [`docs/webui-design.md`](docs/webui-design.md) | React/Vite SPA: page map, cohort-EDA pages, Federation page, tests, Docker |
 | [`docs/deployment.md`](docs/deployment.md) | operator guide, artifacts, keys, routes, gates, exclusions |
 | [`docs/migration-from-sksurrogate.md`](docs/migration-from-sksurrogate.md) | porting a SKSurrogate task and what cannot migrate |
 | [`docs/notebooks.md`](docs/notebooks.md) | the three executed example notebooks |
@@ -218,7 +225,7 @@ arm64 wheels; Linux arm64 does not). A compiled `server.zip` is
 architecture-specific, so on this machine every artifact targets `linux/amd64`. Producing
 `linux/arm64` circuits requires the `zamaorg/concrete-ml` Docker image on an arm64 host — that is why
 the manifest carries `os` / `arch` metadata and why `HEModelRegistry` blocks promoting an artifact
-across architectures (implementation plan §2 Phase 4).
+across architectures.
 
 ## Repository layout
 
@@ -266,10 +273,8 @@ Read them from disk; do not expect them in a clone. `AGENTS.md` records the same
 
 ## Roadmap
 
-Phases 0–8 are delivered and tracked in three Vikunja projects: **HESurrogate — FHE-compatible
-SKSurrogate** (core, id 42), **HESurrogate API** (id 43) and **HESurrogate Web UI** (id 44).
-`linux/arm64` images and TFHE-rs interoperability remain upstream-blocked; every other item in
-the plan is closed. See `docs/vikunja-tracking.md` for the task-id map.
+The library, control plane, Web UI, MCP server and federation layer are delivered. Two items
+remain upstream-blocked: `linux/arm64` images and TFHE-rs interoperability.
 
 ## License
 

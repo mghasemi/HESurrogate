@@ -18,22 +18,21 @@ deployment
 migration-from-sksurrogate
 notebooks
 api-design
+guides/installation
+guides/estimators-and-pipelines
+guides/fhe-aware-search
+guides/compiling-and-verification
+guides/bundles-and-registry
+guides/serving
+guides/hybrid-models
+guides/explainability
+guides/interoperability
+guides/examples-and-benchmarks
 guides/cohort-eda
 guides/multi-client
-phase0-design
-phase1-3-design
-phase2-design
-phase3-design
-phase4-design
-phase5-design
-phase6-design
-phase6b-design
-phase7-design
-phase8-design
 federation-design
 webui-design
 api/index
-vikunja-tracking
 docs-guide
 ```
 
@@ -137,16 +136,16 @@ task: {doc}`migration-from-sksurrogate`.
 | Page | What it answers |
 | :--- | :--- |
 | {doc}`architecture` | the invariants, the client/server boundary, the three claims, test tiers |
-| {doc}`phase0-design` | pinned environment, dependency tiers, dual-tier CI, Docker images |
-| {doc}`phase1-3-design` | estimator catalogue, `SplitFHEPipeline`, torch/Brevitas/ONNX adapters |
-| {doc}`phase2-design` | how FHE hyperparameters are searched, profiled and penalised |
-| {doc}`phase3-design` | calibration coverage, compilation, the verification gate |
-| {doc}`phase4-design` | bundle layout, provenance, the architecture-gated registry |
-| {doc}`phase5-design` | simulated explainability, sensitivity, conformal intervals, fidelity reports |
-| {doc}`phase6-design` | client SDK, FHE runtime, wire format, control plane, dashboard, exclusions |
-| {doc}`phase6b-design` | hybrid pipelines: per-segment circuits, `.hybridbundle`, client loading, simulate gate, runtime and key policy |
-| {doc}`phase7-design` | MLIR/Rust export and why TFHE-rs interoperability is refused on this pin |
-| {doc}`phase8-design` | example notebooks, benchmark suite and the documentation site |
+| {doc}`guides/installation` | setting up CPython 3.11 and the pinned FHE stack, dependency tiers, Docker, troubleshooting |
+| {doc}`guides/estimators-and-pipelines` | the estimator catalogue, `SplitFHEPipeline`, three prediction modes, torch/Brevitas/ONNX adapters |
+| {doc}`guides/fhe-aware-search` | searching the FHE parameter space, profiling circuits, budgets and penalties |
+| {doc}`guides/compiling-and-verification` | calibration coverage, compilation, the verification gate |
+| {doc}`guides/bundles-and-registry` | `.hebundle` layout, provenance, recompilation, the architecture-gated registry |
+| {doc}`guides/serving` | client SDK, FHE server runtime, wire format, control plane, refused workflows |
+| {doc}`guides/hybrid-models` | hybrid pipelines: per-segment circuits, `.hybridbundle`, client loading, runtime and key policy |
+| {doc}`guides/explainability` | simulated explainability, sensitivity, conformal intervals, fidelity reports |
+| {doc}`guides/interoperability` | MLIR/Rust export and the TFHE-rs version gate |
+| {doc}`guides/examples-and-benchmarks` | example notebooks, benchmark suite and building the docs |
 | {doc}`federation-design` | federation F0–F6: trust model, `.modelcard` import, aggregation + one-shot DP, client CLI, serving measurements, gaps |
 | {doc}`api-design` | control plane + serving plane layers, client workflow, measurements, gaps |
 | {doc}`guides/cohort-eda` | how to compare, link and report on multiple datasets (API + Web UI), method contracts and interpretation caveats |
@@ -156,7 +155,6 @@ task: {doc}`migration-from-sksurrogate`.
 | {doc}`migration-from-sksurrogate` | concept map, porting steps, what cannot migrate |
 | {doc}`notebooks` | the three executed example notebooks and their traps |
 | {doc}`api/index` | per-module API reference (generated from the docstrings) |
-| {doc}`vikunja-tracking` | how the plans map to tracked tasks |
 | {doc}`docs-guide` | how to write and build these pages |
 
 ## Install tiers

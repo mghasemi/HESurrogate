@@ -1,0 +1,155 @@
+# Serving a compiled model
+
+The serving runtime lets a client run plaintext preprocessing locally and send only
+encrypted features to a server that holds `server.zip` — and never sees plaintext features
+or the private key.
+
+## Components
+
+| Path | Role | Boundary |
+| :--- | :--- | :--- |
+| `hesurrogate/runtime/protocol.py` | length-framed wire format (`HEF1`) | no backend import |
+| `hesurrogate/runtime/client/` | `HEModelClient`: schema validation → transform → quantise → encrypt → decrypt | **client**; owns the private key |
+| `hesurrogate/runtime/server/server.py` | `HEModelServer`, `RuntimePool`, target gate, thread policy | **server**; ciphertexts only |
+| `hesurrogate/runtime/server/app.py` | FastAPI host: `GET /api/models`, `GET .../client-specs`, `POST .../predict-fhe`, `/api/policy` | server |
+| `hesurrogate/runtime/server/policy.py` | the excluded workflows, as data | — |
+| `hesurrogate/control/` | experiment runner, bundle-fidelity helper, process hop | plaintext search |
+| `api/` | control plane (`POST/GET /api/experiments`, registry views, policy) | plaintext |
+| `hesurrogate_mcp/` | MCP tools: local search/fidelity/compile-status/policy tools | operator machine |
+
+## Wire format
+
+The compiled circuit's input is a **single row** (a `(3, 4)` batch is refused by Concrete's
+input validator). `prepare_request` therefore encrypts row by row and frames
+`evaluation_keys` plus N payloads with explicit lengths. JSON + base64 was rejected: it
+inflates ciphertexts and can carry a plaintext feature matrix under the same content type.
+
+`parse_request` refuses anything that is not exactly one frame (magic, version, count,
+lengths, no trailing bytes). The server answers a non-multipart body with **415** and a
+pointer to `prepare_request`.
+
+## Client SDK
+
+```python
+from hesurrogate.runtime.client import HEModelClient
+
+client = HEModelClient.from_client_specs("build/toy-client-specs.zip", key_dir="keys/")
+# client.encrypt_rows(X) / client.predict_batch(X) handle framing + decryption
+```
+
+- A `client-specs` download is a **client-only** bundle: `client.zip` +
+  `preprocessor.joblib` + the schema-v2 manifest + a README. It omits `server.zip` and
+  `quantized_model.joblib`, and `verify_he_bundle(..., allow_missing=...)` verifies every
+  file that is present.
+- Decryption returns circuit **outputs** (class probabilities for catalogue classifiers; the
+  client applies the argmax itself using class labels carried in the bundle metadata).
+- The client refuses to place `key_dir` inside the bundle; the private key never leaves the
+  client.
+- For batch work, `encrypt_rows`, `predict_batch`, `write_hepayloads` and `load_hepayloads`
+  produce/read `.hepayloads` ZIP containers (row ciphertexts + `request.json` with schema
+  hash, key-set id, row count; strict member allow-list, no plaintext member).
+
+## Server runtime
+
+```python
+from hesurrogate.runtime.server import HEModelServer, RuntimePool
+
+pool = RuntimePool(bundle_dir="var/bundles")     # verifies checksums + target on load
+server = HEModelServer(circuit=...)
+```
+
+Two gates run before a circuit is served:
+
+1. **Checksums** (`verify_he_bundle`), so a truncated or edited `server.zip` never loads.
+2. **Target hardware**: `configuration.fhe.target` (`os`/`arch`/`device`) must equal this
+   host; a mismatch is a `409`, not a runtime crash.
+
+Every PBS is CPU-bound and Concrete already runs its own pool. `create_app` sets
+`OMP_NUM_THREADS=OPENBLAS_NUM_THREADS=MKL_NUM_THREADS=1` unless already set, and reports
+what it found. Run `workers × threads` no higher than the core count.
+
+### Compilation is main-thread only
+
+Compiling in any thread other than a process's main thread raises:
+
+```text
+AttributeError: '_thread._local' object has no attribute 'stack'
+```
+
+Concrete Python's tracer keeps `tag_context` in a thread-local initialised at import.
+Starlette runs synchronous endpoints in worker threads and MCP tools in anyio worker
+threads, so both would hit this. Compile-bearing work therefore runs in a spawned child
+process through `hesurrogate.control.worker.run_in_subprocess`.
+
+### Evaluation-key caching
+
+The server keeps an in-memory LRU of deserialized evaluation keys
+(`HESURROGATE_EVAL_KEY_CACHE_MB`, default 256 MiB, `0` disables), keyed by SHA-256. Keys are
+never logged or written to disk by the cache; metadata-only stats are available.
+
+## Control plane and dashboard
+
+The FastAPI control plane (`api/`, launched with
+`uvicorn api.main:create_app --factory --port 8013`) puts a plaintext layer around the
+runtime: datasets, EDA, experiment jobs, bundle registry, gates, keys and inference. See
+{doc}`../api-design` and {doc}`../deployment` for routes and operation.
+
+`POST /api/experiments` fits, compiles and scores candidates with `fhe="simulate"` inside
+one request, bounded by request limits (rows 10–2000, `n_bits` 2–8, `max_iter` ≤ 20,
+`cv` 2–5). Leaderboard rows label every number with its mode: `accuracy_simulated`,
+`accuracy_float` and `float_vs_simulated` are three different claims.
+
+The legacy single-file dashboard is kept at `webui/legacy/index.html` as a no-build
+fallback; the React SPA (`webui/`) is the current interface ({doc}`../webui-design`).
+
+## Workflows that are refused by design
+
+`EXCLUDED_SERVER_WORKFLOWS` (returned by `GET /api/policy`) names the workflows that cannot
+run on the server, each with its reason and where it lives instead:
+
+- live drift monitoring on encrypted traffic → client-side SDK hooks;
+- row-level explain → client-side diagnostics ({doc}`explainability`);
+- encrypted general retraining → the plaintext optimisation plane;
+- heterogeneous stacking ensembles → a single compiled circuit;
+- recursive encrypted forecasting → repeated client requests.
+
+## Reference measurements
+
+Development host, 80 rows × 4 features, logistic regression (`n_bits=4`):
+
+| Quantity | Value |
+| :--- | ---: |
+| compile (fit → circuit) | 0.052 s |
+| bundle register (save + verify) | 0.022 s |
+| `client.zip` / `server.zip` | 2.7 KB / 2.4 KB |
+| client keygen | 0.003 s (no PBS) |
+| serialized evaluation keys | 64 B |
+| ciphertext per row (request) | 360 B |
+| server run | 1.9 ms/row |
+| decrypt + dequantise | 0.8 ms/row |
+| response ciphertext per row | 7.8 KB |
+| agreement with `fhe="simulate"` | 1.0000 |
+
+The response is ~22× the request ciphertext: the output carries the full class RLWE
+payload. Budget by row count, not by input width.
+
+A PBS-bearing circuit (depth-3 tree, `n_bits=2`) has 9 programmable bootstraps and
+secret / keyswitch / bootstrap key sizes of 40 KB / 62.5 MB / 248 MB. Keygen is where the
+wall clock goes; do not generalise the linear numbers to trees.
+
+## Limitations
+
+- No encrypted latency claim from the linear number above: tree and network circuits pay
+  bootstrapping per comparison/activation. Measure before promising a latency budget.
+- Keygen for PBS circuits takes seconds to tens of seconds and is not budgeted here.
+- Authentication and TLS are not built into the FHE runtime: it sits behind a gateway or
+  proxy. The control plane is single-tenant unless you enable authentication
+  (`HESURROGATE_REQUIRE_AUTH=1`).
+- Key custody stays on the client; only public evaluation keys reach the server.
+- No request queue or rate limiting in the runtime; backpressure belongs to the proxy/worker
+  configuration.
+- Per-row framing is simple, not optimal: circuit-level batching would require circuits
+  compiled for a fixed batch shape, which concrete-ml 1.9 does not expose for these
+  estimators.
+- Hybrid multi-segment models have their own runtime and bundle format; see
+  {doc}`hybrid-models`.

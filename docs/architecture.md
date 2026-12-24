@@ -37,7 +37,7 @@ The server never receives plaintext features.
 Every number HESurrogate reports names its mode. Measured on this stack, a 4→8→2 MLP with
 `rounding_threshold_bits` gave `max |sim − exec|` = 0.000, 5.2e-2, 0.000 on three
 consecutive runs of identical code and seed — the divergence rides on per-compile key and
-PBS-table randomness. That is why the Phase 3 gate compares **decisions** plus a tolerance
+PBS-table randomness. That is why the verification gate compares **decisions** plus a tolerance
 over **at least two keygens**, and why `assert_array_equal` on outputs is only legitimate
 where exactness was observed.
 

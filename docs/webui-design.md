@@ -2,10 +2,9 @@
 
 The Web UI is a React + TypeScript + Vite single-page application (`webui/`) that occupies
 the **Clients** layer of HESurrogate. It talks to the FastAPI control plane (`api/`) over
-REST/WebSocket only, and never reads datasets, models or keys from disk. It is tracked in
-Vikunja as **HESurrogate Web UI — React/Vite Control-Plane Frontend (P0–P8)**, project 44,
-mirroring `hesurrogate_web_ui_implementation_plan.md` (local-only, `~/Downloads/`); the
-**Federation** page (`/federation`, §F6.4 below) extends it for the federation plan (project 45).
+REST/WebSocket only, and never reads datasets, models or keys from disk. The
+**Federation** page (`/federation`, §F6.4 below) extends the Web UI for the federation
+plan.
 
 ## Page map
 

@@ -1,8 +1,8 @@
 # Documentation guide
 
-This repository documents **as it progresses**: every phase lands with its design note and
-its API pages, because the alternative — a docs sprint at the end — is how the measured
-numbers get lost.
+The published site is written for **users of HESurrogate**: how to install it, build and
+search a model, compile and verify it, package and serve it, and what the current limits
+are. Design rationale and progress tracking are not part of the published pages.
 
 ## Build
 
@@ -20,13 +20,12 @@ duplicate object description, or a docstring that stopped parsing fails the buil
 | You are writing | Put it in | Template |
 | :--- | :--- | :--- |
 | how the library is put together, and the rules every module obeys | `docs/architecture.md` (one page, keep it stable) | prose + tables |
-| what a phase decided and what it measured | `docs/phase<N>-design.md` | see below |
-| what the control-plane API decided, and what it measured | `docs/api-design.md` (the `api/` host app has no autosummary pages) | same skeleton |
-| a user-facing how-to (fit → compile → bundle) | `docs/guides/<topic>.md` | runnable code |
+| a user-facing how-to (install, search, compile, bundle, serve, explain) | `docs/guides/<topic>.md` | runnable code + reference tables |
+| what the control-plane API does, and what it measured | `docs/api-design.md` (the `api/` host app has no autosummary pages) | same skeleton |
 | reference | the docstring itself — `docs/api/index.md` picks it up | Google style |
 
 `api/` is a host application, not a package: it has **no** autosummary page. Its contract is
-the OpenAPI document it serves (`/docs`, `/openapi.json`) and its decisions are
+the OpenAPI document it serves (`/docs`, `/openapi.json`) and its notes live in
 `docs/api-design.md`. Two rules keep those honest:
 
 * adding or renaming a router means updating the grouped route table in `docs/deployment.md`
@@ -36,20 +35,21 @@ the OpenAPI document it serves (`/docs`, `/openapi.json`) and its decisions are
   `api-design.md` under *Decisions* plus, if it is measurable, a row in its measured table —
   never a claim without the number.
 
-Design-note skeleton, in this order (every landed phase has one):
+User-guide skeleton, in this order:
 
-1. **why the stage exists** — the failure it prevents, not a summary of the plan;
-2. **decisions** — the shape chosen and the shape rejected, with the reason;
-3. a **measured** table — numbers from a run you did, never from the plan's prose;
-4. **deliberate non-goals** — what the code refuses to do;
-5. **honest gaps** — what the artifact does not prove.
+1. **what it does** — the task the page helps the reader complete;
+2. **usage** — runnable snippets with the actual API names;
+3. **reference tables** — parameters, layouts, measured numbers from a run you did;
+4. **limitations** — what the code refuses to do or does not prove yet.
+
+Development plans and task trackers stay out of the published pages.
 
 ## Docstring rules
 
 * Google style (`Args:` / `Returns:` / `Raises:` / `Attributes:`); napoleon converts it.
 * State the claim: which side of the FHE boundary the code runs on, and which `fhe=`
   mode produced a number (`clear` / `simulate` / `execute`).
-* No timing or PBS-count claims in docstrings — those go in the design note with the
+* No timing or PBS-count claims in docstrings — those go in a guide table with the
   measurement attached. A docstring that says "fast" is untested prose.
 * Type hints on public APIs; `sphinx-autodoc-typehints` renders them.
 * A missing optional package must raise an error naming the extra that provides it.
