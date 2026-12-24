@@ -165,7 +165,19 @@ On the development host (CPython 3.11.15, concrete-ml 1.9.0; 4 features, 80 rows
 | `ONNXFHEAdapter` (same MLP, opset 14, `n_bits=6`) | 0.67 s | 12 | 8 | agrees with plaintext on ≥ 90 % of rows |
 | `BrevitasQATRegressor` (3 features, y ≈ 2x₀ − x₁) | 0.2 s | >0 | >0 | float R² 0.9726, simulated R² 0.9726 |
 
-Encrypted inference for a PBS-bearing MLP costs ~16 s for keygen on this host.
+Encrypted inference for a PBS-bearing MLP (4→8→2, `n_bits` quantisation) costs far more than
+the compile step because keygen allocates keyset tables whose dimension scales roughly tenfold
+per bit. Measured on the dev host (`predict_fhe`, N=2 rows):
+
+| n_bits | peak RSS | keygen time |
+| :---: | ---: | ---: |
+| 2 | 0.79 GB | 0.8 s |
+| 3 | 2.11 GB | 3.2 s |
+| 4 | 21.5 GB | ~48 s |
+
+The Tier-2 test therefore runs the MLP at `n_bits=3`; `n_bits=4` needs a machine with > 20 GB
+free and is not run in CI (7 GB hosted runners). Tree/linear circuits are unaffected — their
+evaluation keys stay in the tens of MB at any bit width.
 
 ## Limitations
 

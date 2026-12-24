@@ -276,9 +276,26 @@ def test_adapter_space_widens_rounding_but_keeps_defaults():
 # ------------------------------------------------------------------- Tier 2
 @pytest.mark.fhe_execute
 def test_encrypted_execution_of_a_small_mlp_matches_simulation():
-    """Keygen for a PBS-bearing MLP costs ~16 s here, hence Tier 2 and N=2 rows."""
+    """Encrypted round-trip for a PBS-bearing QAT MLP, at the largest bit width that fits CI.
+
+    Keygen cost is dominated by the keyset dimension, which scales roughly tenfold per
+    quantisation bit for rounding-threshold MLPs (measured on the dev host, 4→8→2, N=2 rows):
+
+    ======  ===================  ============
+    n_bits  peak RSS             keygen time
+    ======  ===================  ============
+         2      0.79 GB            0.8 s
+         3      2.11 GB            3.2 s
+         4     21.48 GB           47.9 s
+    ======  ===================  ============
+
+    ``n_bits=4`` therefore cannot run on the 7 GB GitHub-hosted runners (the Docker images
+    job was OOM-killed on exactly this test, exit 137); CI pins ``n_bits=3`` and keeps N=2
+    rows because keygen is still Tier-2 expensive. Tree/linear circuits are unaffected —
+    their evaluation keys are tens of MB at any bit width.
+    """
     X, y = _blobs(n=20)
-    estimator = BrevitasQATClassifier(n_bits=4, epochs=30, hidden=8, random_state=0)
+    estimator = BrevitasQATClassifier(n_bits=3, epochs=30, hidden=8, random_state=0)
     pipeline = _pipeline(estimator).fit(X, y)
     pipeline.compile(X)
 

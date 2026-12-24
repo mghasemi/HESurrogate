@@ -580,6 +580,16 @@ the Docs.
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
     count came from.
+  * **Keygen cost of rounding-threshold MLPs is bit-width-dominated, not PBS-count-dominated.**
+    A 4→8→2 QAT MLP has only 8 PBS and a 96-byte input encoding, yet `predict_fhe` peak RSS was
+    measured at 0.79 GB (`n_bits=2`), 2.11 GB (`n_bits=3`) and **21.48 GB** (`n_bits=4`, ~48 s) —
+    the keyset tables scale roughly tenfold per quantisation bit, independent of thread count
+    (identical at `OMP_NUM_THREADS`=1 vs 4). It cannot run on 7 GB GitHub-hosted runners: the
+    Tier-2 test (`tests/adapters/test_neural.py`) is pinned to `n_bits=3` for that reason. Tree
+    and linear circuits are unaffected — their evaluation keys stay in the tens of MB at any bit
+    width (P6 benchmark: 38 MB per depth-3 tree key). The Docker images job runs Tier 2 as
+    several sequential `docker run` invocations so no single process accumulates more than one
+    group's peak.
   * A compiled `concrete.fhe.Circuit` cannot be pickled (ctypes), and concrete-ml's tree models
     keep a local lambda (`_tree_inference`), so plain `pickle` fails on them. `cloudpickle` is a
     declared dependency for exactly this reason (`bundle/he_bundle.py`).
