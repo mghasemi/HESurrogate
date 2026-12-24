@@ -17,6 +17,7 @@ import {
   Lightbulb,
   LineChart,
   ListChecks,
+  Network,
   Ruler,
   ScrollText,
   Settings2,
@@ -56,6 +57,7 @@ export const NAV_GROUPS: Array<{ label: string; items: NavEntry[] }> = [
       { to: "/evaluation", label: "Evaluation", icon: LineChart },
       { to: "/explain", label: "Explain", icon: Lightbulb },
       { to: "/bundles", label: "Model Bundles", icon: Boxes },
+      { to: "/federation", label: "Federation", icon: Network },
     ],
   },
   {

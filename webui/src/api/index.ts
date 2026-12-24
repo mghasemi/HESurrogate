@@ -32,4 +32,5 @@ export * from "./inference";
 export * from "./projects";
 export * from "./design";
 export * from "./sensitivity";
+export * from "./federation";
 export * from "./legacy";

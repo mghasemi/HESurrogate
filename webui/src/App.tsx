@@ -22,6 +22,7 @@ const ExperimentsPage = lazy(() => import("./pages/Experiments"));
 const EvaluationPage = lazy(() => import("./pages/Evaluation"));
 const ExplainPage = lazy(() => import("./pages/Explain"));
 const BundlesPage = lazy(() => import("./pages/Bundles"));
+const FederationPage = lazy(() => import("./pages/Federation"));
 const QualityGatesPage = lazy(() => import("./pages/QualityGates"));
 const RegistryPage = lazy(() => import("./pages/Registry"));
 const EvaluationKeysPage = lazy(() => import("./pages/EvaluationKeys"));
@@ -57,6 +58,7 @@ export default function App() {
                   <Route path="evaluation" element={<EvaluationPage />} />
                   <Route path="explain" element={<ExplainPage />} />
                   <Route path="bundles" element={<BundlesPage />} />
+                  <Route path="federation" element={<FederationPage />} />
                   <Route path="quality-gates" element={<QualityGatesPage />} />
                   <Route path="registry" element={<RegistryPage />} />
                   <Route path="keys" element={<EvaluationKeysPage />} />

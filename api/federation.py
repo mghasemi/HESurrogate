@@ -43,6 +43,7 @@ from hesurrogate.federation import (
     model_card_sha256,
     preprocessor_sha256,
     save_model_card,
+    schema_sha256,
 )
 from hesurrogate.federation.model_card import MEMBERS
 from hesurrogate.federation.model_card import load_model_card_from_directory as _load_dir
@@ -103,6 +104,11 @@ def _read_json(path: Path) -> dict[str, Any] | None:
 def _describe(directory: Path, upload: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
     descriptor = _read_json(directory / "modelcard.json") or {}
     arrays = descriptor.get("arrays") if isinstance(descriptor.get("arrays"), dict) else {}
+    feature_names = descriptor.get("feature_names")
+    dtypes = descriptor.get("dtypes")
+    schema_digest = None
+    if isinstance(feature_names, list) and isinstance(dtypes, list):
+        schema_digest = schema_sha256(list(feature_names), list(dtypes))
     return {
         "import_id": upload.get("import_id") or directory.name,
         "task_name": upload.get("task_name"),
@@ -119,6 +125,7 @@ def _describe(directory: Path, upload: dict[str, Any], manifest: dict[str, Any])
         "feature_names": descriptor.get("feature_names"),
         "dtypes": descriptor.get("dtypes"),
         "preprocessor_sha256": descriptor.get("preprocessor_sha256"),
+        "schema_sha256": schema_digest,
         "hyperparams": descriptor.get("hyperparams"),
         "n_arrays": len(arrays),
         "arrays": arrays,

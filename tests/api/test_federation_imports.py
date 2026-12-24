@@ -19,7 +19,7 @@ from starlette.testclient import TestClient
 from api import acl, auth
 from api.config import settings
 from api.main import create_app
-from hesurrogate.federation import ModelCard, save_model_card
+from hesurrogate.federation import ModelCard, save_model_card, schema_sha256
 
 
 @pytest.fixture()
@@ -92,6 +92,7 @@ def test_upload_list_detail_delete_lifecycle(tmp_path, client):
     assert record["family"] == "linear"
     assert record["party_id"] == "party-a"
     assert record["n_features"] == 2
+    assert record["schema_sha256"] == schema_sha256(["f0", "f1"], ["float64", "float64"])
     assert record["sha256"] == hashlib.sha256(data).hexdigest()
     assert record["bytes"] == len(data)
     assert record["summary"]["arrays"]["coef"] == {"dtype": "float64", "shape": [1, 2]}

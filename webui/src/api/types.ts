@@ -478,6 +478,7 @@ export interface CompileRequest {
   rust_export?: boolean;
   verify_execute?: boolean;
   register_bundle?: boolean;
+  federation_aggregation?: string | null;
   label?: string | null;
 }
 
@@ -1432,4 +1433,135 @@ export interface CohortReportJson {
   markdown: string;
   payload: CohortReportPayload;
   mode: string;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Federation (plan F1-F6)                                             */
+/* ------------------------------------------------------------------ */
+
+export type FederationStrategy = "mean" | "sample_weighted" | "forest_union";
+
+export interface FederationImportRecord {
+  import_id: string;
+  task_name?: string | null;
+  filename?: string | null;
+  uploader?: string | null;
+  uploaded_at?: string | null;
+  bytes?: number | null;
+  sha256?: string | null;
+  schema_version?: string | null;
+  schema_sha256?: string | null;
+  family?: string | null;
+  party_id?: string | null;
+  created_at?: string | null;
+  n_features?: number | null;
+  feature_names?: string[] | null;
+  dtypes?: string[] | null;
+  preprocessor_sha256?: string | null;
+  hyperparams?: Record<string, unknown> | null;
+  n_arrays?: number | null;
+  arrays?: Record<string, unknown> | null;
+  files?: Record<string, unknown> | Record<string, unknown>[] | null;
+  summary?: Record<string, unknown> | null;
+}
+
+export interface FederationImportsResponse {
+  task_name: string;
+  imports: FederationImportRecord[];
+  count: number;
+  limit: number;
+}
+
+export type FederationPreprocessorPolicy =
+  | { kind: "identity" }
+  | { kind: "fit"; partition?: string; transformer?: "StandardScaler" | "MinMaxScaler" }
+  | { kind: "supplied"; source_version?: string };
+
+export interface FederationDpPolicy {
+  enabled: boolean;
+  epsilon?: number | null;
+  delta?: number;
+  clip_norm?: number;
+  seed?: number | null;
+}
+
+export interface FederationAggregateRequest {
+  strategy: FederationStrategy;
+  import_ids?: string[] | null;
+  weights?: Record<string, number> | null;
+  preprocessor?: FederationPreprocessorPolicy;
+  dp?: FederationDpPolicy;
+  n_bits?: number;
+  partition?: string;
+}
+
+export interface FederationDpBlock {
+  mechanism?: string;
+  accountant?: string;
+  epsilon?: number;
+  delta?: number;
+  clip_norm?: number;
+  sensitivity?: number;
+  sigma?: number;
+  n_parties?: number;
+  max_weight?: number;
+  clipped_parties?: number;
+  seed?: number | null;
+  check?: {
+    delta?: number;
+    achieved_epsilon?: number;
+    delta_le_requested?: boolean;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface FederationDpValue {
+  dp?: FederationDpBlock | "none" | null;
+  federation?: { dp?: FederationDpBlock | "none" | null; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+export interface FederationAggregationSummary {
+  aggregation_id: string;
+  task_name?: string | null;
+  strategy?: FederationStrategy | string | null;
+  party_ids?: string[];
+  n_parties?: number;
+  schema_sha256?: string | null;
+  preprocessor_sha256?: string | null;
+  preprocessor_policy?: Record<string, unknown> | null;
+  dp?: FederationDpBlock | "none" | null;
+  n_bits?: number | null;
+  created_at?: string | null;
+  status?: string | null;
+}
+
+export interface FederationAggregationsResponse {
+  task_name: string;
+  aggregations: FederationAggregationSummary[];
+  count: number;
+}
+
+export interface FederationPartyProvenance {
+  party_id?: string;
+  import_id?: string;
+  import_sha256?: string | null;
+  family?: string | null;
+  weight?: number;
+  [key: string]: unknown;
+}
+
+export interface FederationAggregationDetail extends FederationAggregationSummary {
+  files?: string[];
+  parties?: FederationPartyProvenance[];
+  feature_names?: string[];
+  dtypes?: string[];
+  aggregated_model?: Record<string, unknown>;
+  partition?: { name?: string; rows?: number; sha256?: string | null };
+  aggregated_modelcard_sha256?: string | null;
+  requested_by?: string | null;
+  federation?: Record<string, unknown>;
+  [key: string]: unknown;
 }
