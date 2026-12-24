@@ -14,6 +14,8 @@
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](pyproject.toml)
 [![Concrete ML 1.9.0](https://img.shields.io/badge/concrete--ml-1.9.0-informational)](https://github.com/zama-ai/concrete-ml)
 
+**Product page:** <https://sksurrogate.com/hesurrogate/> · **Documentation:** <https://hesurrogate.readthedocs.io/en/latest/>
+
 **A Concrete-ecosystem analogue of [SKSurrogate](https://github.com/mghasemi/sksurrogate) for
 privacy-preserving AutoML and surrogate optimization.**
 
