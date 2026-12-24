@@ -46,15 +46,33 @@ jobs:
           python -m pip install -e . --no-deps
 
       - name: Compile + execute (Tier 2)
+        # Per-process grouping (same rationale as .github/workflows/docker.yml): one pytest
+        # process over the whole Tier-2 set accumulates compiled circuits and keysets past the
+        # 7 GB hosted-runner ceiling. Each invocation is a fresh process; coverage stays
+        # complete. Keep groups small when adding fhe_compile/fhe_execute tests here.
         run: |
-          set +e
-          pytest -m "fhe_compile or fhe_execute" -o addopts="" -p no:cacheprovider
-          rc=$?
-          if [ "$rc" -eq 5 ]; then
+          fail=0
+          all_empty=1
+          for spec in \
+            "tests/adapters" \
+            "tests/api" \
+            "tests/compiler tests/core tests/federation" \
+            "tests/hybrid tests/test_environment_smoke.py" \
+            "tests/runtime"; do
+            echo "::group::Tier 2 — $spec"
+            pytest $spec -m "fhe_compile or fhe_execute" -o addopts="" -p no:cacheprovider
+            rc=$?
+            echo "::endgroup::"
+            [ "$rc" -eq 5 ] || all_empty=0
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
+              fail="$rc"
+              break
+            fi
+          done
+          if [ "$all_empty" -eq 1 ]; then
             echo "::warning::No Tier-2 tests are marked yet — landing in Phase 3 (FHECompilerStage)."
-            exit 0
           fi
-          exit "$rc"
+          exit "$fail"
         env:
           # PBS execution is CPU-bound; keep the runner's thread pool deliberate
           # rather than letting BLAS/OpenMP oversubscribe the vCPUs.
