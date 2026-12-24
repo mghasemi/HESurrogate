@@ -1,4 +1,193 @@
 {
+  "aggregation": {
+    "cards": {
+      "linear": [
+        {
+          "array_bytes": 56,
+          "family": "linear",
+          "party_id": "party-a"
+        },
+        {
+          "array_bytes": 56,
+          "family": "linear",
+          "party_id": "party-b"
+        }
+      ],
+      "tree": [
+        {
+          "array_bytes": 520,
+          "family": "tree",
+          "party_id": "party-a"
+        },
+        {
+          "array_bytes": 520,
+          "family": "tree",
+          "party_id": "party-b"
+        }
+      ]
+    },
+    "compiled": {
+      "compile_s": 0.049665,
+      "execute_1_row_s": 0.004321,
+      "execute_labels": [
+        1
+      ],
+      "keygen_s": 0.000339,
+      "labels_agree": true,
+      "max_bit_width": 11,
+      "n_bits": 4,
+      "name": "compiled_mean_linear",
+      "programmable_bootstrap_count": 0,
+      "simulate_2_rows_s": 0.040052,
+      "simulate_labels": [
+        1,
+        1
+      ],
+      "status": "ok"
+    },
+    "dp_overhead": {
+      "mean_dp_s": 0.000446,
+      "mean_s": 9.8e-05,
+      "overhead_s": 0.000348,
+      "ratio": 4.55102
+    },
+    "failures": [
+      {
+        "aggregation_s": 7.2e-05,
+        "dp_requested": true,
+        "error": "DP is not supported for strategy 'forest_union' in v1: no DP tree mechanism is implemented",
+        "error_type": "AggregationError",
+        "family": "tree",
+        "name": "forest_union_dp",
+        "status": "failed",
+        "strategy": "forest_union",
+        "weights": null
+      },
+      {
+        "aggregation_s": 6.1e-05,
+        "dp_requested": false,
+        "error": "strategy 'mean' averages parameters of one family (['linear', 'torch_state']); got families ['tree'] \u2014 use 'forest_union' for tree cards",
+        "error_type": "AggregationError",
+        "family": "tree",
+        "name": "mean_tree_cards",
+        "status": "failed",
+        "strategy": "mean",
+        "weights": null
+      },
+      {
+        "aggregation_s": 2.2e-05,
+        "dp_requested": false,
+        "error": "strategy 'sample_weighted' needs weights as a mapping party_id -> positive float",
+        "error_type": "AggregationError",
+        "family": "linear",
+        "name": "sample_weighted_linear_no_weights",
+        "status": "failed",
+        "strategy": "sample_weighted",
+        "weights": null
+      }
+    ],
+    "rows": [
+      {
+        "aggregation_s": 9.8e-05,
+        "dp": null,
+        "dp_label": "DP: none",
+        "dp_requested": false,
+        "family": "linear",
+        "n_parties": 2,
+        "name": "mean_linear",
+        "parameter_values": 7,
+        "party_ids": [
+          "party-a",
+          "party-b"
+        ],
+        "schema_sha256": "9a180303452eb28c93b2f4ff5382c7323de3dc15eb88aa855a4fb4ca2bce1906",
+        "status": "ok",
+        "strategy": "mean",
+        "weights": null,
+        "weights_used": [
+          0.5,
+          0.5
+        ]
+      },
+      {
+        "aggregation_s": 6.8e-05,
+        "dp": null,
+        "dp_label": "DP: none",
+        "dp_requested": false,
+        "family": "linear",
+        "n_parties": 2,
+        "name": "sample_weighted_linear",
+        "parameter_values": 7,
+        "party_ids": [
+          "party-a",
+          "party-b"
+        ],
+        "schema_sha256": "9a180303452eb28c93b2f4ff5382c7323de3dc15eb88aa855a4fb4ca2bce1906",
+        "status": "ok",
+        "strategy": "sample_weighted",
+        "weights": {
+          "party-a": 1.0,
+          "party-b": 3.0
+        },
+        "weights_used": [
+          0.25,
+          0.75
+        ]
+      },
+      {
+        "aggregation_s": 0.000272,
+        "dp": null,
+        "dp_label": "DP: none",
+        "dp_requested": false,
+        "family": "tree",
+        "n_parties": 2,
+        "name": "forest_union",
+        "parameter_values": 128,
+        "party_ids": [
+          "party-a",
+          "party-b"
+        ],
+        "schema_sha256": "9a180303452eb28c93b2f4ff5382c7323de3dc15eb88aa855a4fb4ca2bce1906",
+        "status": "ok",
+        "strategy": "forest_union",
+        "weights": null,
+        "weights_used": null
+      },
+      {
+        "aggregation_s": 0.000446,
+        "dp": {
+          "accountant": "analytic-gaussian",
+          "achieved_epsilon": 1.0,
+          "clip_norm": 1.0,
+          "delta": 1e-05,
+          "delta_at_sigma": 9.999999999999987e-06,
+          "delta_le_requested": true,
+          "epsilon": 1.0,
+          "mechanism": "gaussian",
+          "sensitivity": 1.0,
+          "sigma": 3.7306316348159387
+        },
+        "dp_label": "DP: \u03b5=1.0, \u03b4=1e-05",
+        "dp_requested": true,
+        "family": "linear",
+        "n_parties": 2,
+        "name": "mean_linear_dp",
+        "parameter_values": 7,
+        "party_ids": [
+          "party-a",
+          "party-b"
+        ],
+        "schema_sha256": "9a180303452eb28c93b2f4ff5382c7323de3dc15eb88aa855a4fb4ca2bce1906",
+        "status": "ok",
+        "strategy": "mean",
+        "weights": null,
+        "weights_used": [
+          0.5,
+          0.5
+        ]
+      }
+    ]
+  },
   "bundle": {
     "bytes": {
       "client.zip": 4853,
@@ -6,29 +195,29 @@
       "quantized_model.joblib": 6837,
       "server.zip": 3261
     },
-    "compile_s": 0.40165,
+    "compile_s": 0.447024,
     "programmable_bootstrap_count": 36,
-    "register_s": 0.030105,
+    "register_s": 0.029634,
     "task": "p9-federation",
-    "version": "e9bdbba3b7664096a1f015d59ec68436"
+    "version": "fd4b3a17ade1418c99009529e36c6584"
   },
   "clients": [
     {
       "decrypt_s_per_row": [
-        0.001237,
-        0.001118
+        0.001126,
+        0.001164
       ],
       "encrypt_s_per_row": [
-        0.055844,
-        0.070362
+        0.054063,
+        0.070662
       ],
       "evaluation_key_bytes": 37731224,
       "http_roundtrip_s_per_row": [
-        1.261845,
-        0.140948
+        1.243121,
+        0.128222
       ],
-      "key_uid": "2597efbcc385495f882d0445d0b607ef",
-      "keygen_s": 0.518945,
+      "key_uid": "2da0d03f2bb3433fbf2900492d98f1da",
+      "keygen_s": 0.450107,
       "labels": [
         1,
         1
@@ -38,20 +227,20 @@
     },
     {
       "decrypt_s_per_row": [
-        0.001277,
-        0.001149
+        0.001132,
+        0.001197
       ],
       "encrypt_s_per_row": [
-        0.057813,
-        0.072723
+        0.057198,
+        0.069886
       ],
       "evaluation_key_bytes": 37731224,
       "http_roundtrip_s_per_row": [
-        0.294892,
-        0.18016
+        0.268406,
+        0.143206
       ],
-      "key_uid": "eb2667f4501944bd8ee96c426ac5c11f",
-      "keygen_s": 0.557041,
+      "key_uid": "a9b30a7d5172471fb9215ea412fbfda5",
+      "keygen_s": 0.556419,
       "labels": [
         1,
         1
@@ -78,16 +267,16 @@
       "misses": 1,
       "skips": 0
     },
-    "cached_vs_first_ratio": 0.64295,
-    "deserialize_s_median": 0.045608,
+    "cached_vs_first_ratio": 0.63299,
+    "deserialize_s_median": 0.048396,
     "deserialize_s_runs": [
-      0.046497,
-      0.045605,
-      0.045608
+      0.048396,
+      0.063455,
+      0.046438
     ],
     "outputs_agree": true,
     "rows": 1,
-    "server_run_cached_s": 0.225649,
-    "server_run_first_s": 0.350959
+    "server_run_cached_s": 0.216994,
+    "server_run_first_s": 0.342808
   }
 }
