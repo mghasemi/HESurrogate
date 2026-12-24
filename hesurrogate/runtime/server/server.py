@@ -19,12 +19,15 @@ imports the web stack; the runtime itself stays importable without it.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
+import math
 import os
 import platform
 import threading
 import zipfile
+from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,13 +41,51 @@ from hesurrogate.bundle.he_bundle import (
 from hesurrogate.bundle.registry import BUNDLE_SUFFIX
 
 __all__ = [
+    "DEFAULT_EVAL_KEY_CACHE_MB",
+    "EVAL_KEY_CACHE_ENV",
     "HEModelServer",
     "ModelNotFound",
     "RuntimePool",
     "TargetMismatchError",
     "apply_thread_environment",
     "check_target",
+    "deserialize_evaluation_keys",
 ]
+
+#: Environment variable selecting the in-memory evaluation-key cache cap (MiB; 0 disables).
+EVAL_KEY_CACHE_ENV = "HESURROGATE_EVAL_KEY_CACHE_MB"
+DEFAULT_EVAL_KEY_CACHE_MB = 256.0
+
+
+def deserialize_evaluation_keys(serialized: bytes) -> Any:
+    """Deserialize serialized public evaluation keys (lazy concrete import).
+
+    Side of the FHE boundary: **server**, public keys only. The result is an opaque
+    ``concrete.fhe.EvaluationKeys`` object accepted by ``FHEModelServer.run`` in place of
+    the serialized bytes, which lets :class:`HEModelServer` parse the key once per cache
+    lifetime instead of once per payload.
+    """
+    from concrete.fhe import EvaluationKeys
+
+    return EvaluationKeys.deserialize(serialized)
+
+
+def _eval_key_cache_limit_bytes() -> int:
+    raw = os.environ.get(EVAL_KEY_CACHE_ENV)
+    if raw is None or not str(raw).strip():
+        value = DEFAULT_EVAL_KEY_CACHE_MB
+    else:
+        try:
+            value = float(raw)
+        except ValueError as error:
+            raise ValueError(
+                f"{EVAL_KEY_CACHE_ENV} must be a non-negative number of MiB, got {raw!r}"
+            ) from error
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(
+            f"{EVAL_KEY_CACHE_ENV} must be a non-negative number of MiB, got {raw!r}"
+        )
+    return int(value * 1024 * 1024)
 
 #: Variables that decide how many threads each PBS/BLAS operation may spawn.
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
@@ -156,6 +197,79 @@ class HEModelServer:
         self.target = check_target(self.fhe.get("target"), device=device)
         self._deployment: Any = None
         self._lock = threading.Lock()
+        self._eval_key_cache_limit_bytes = _eval_key_cache_limit_bytes()
+        self._eval_key_cache: OrderedDict[str, tuple[Any, int]] = OrderedDict()
+        self._eval_key_cache_bytes = 0
+        self._eval_key_cache_lock = threading.Lock()
+        self._eval_key_cache_hits = 0
+        self._eval_key_cache_misses = 0
+        self._eval_key_cache_skips = 0
+        self._eval_key_cache_evictions = 0
+
+    # --------------------------------------------------------------- key cache
+    def clear_eval_key_cache(self) -> None:
+        """Drop every deserialized key (called when a bundle is swapped out)."""
+        with self._eval_key_cache_lock:
+            self._eval_key_cache.clear()
+            self._eval_key_cache_bytes = 0
+
+    def eval_key_cache_stats(self) -> dict[str, Any]:
+        """Metadata-only cache counters (never key bytes or digests)."""
+        with self._eval_key_cache_lock:
+            return {
+                "enabled": self._eval_key_cache_limit_bytes > 0,
+                "limit_bytes": self._eval_key_cache_limit_bytes,
+                "entries": len(self._eval_key_cache),
+                "bytes": self._eval_key_cache_bytes,
+                "hits": self._eval_key_cache_hits,
+                "misses": self._eval_key_cache_misses,
+                "skips": self._eval_key_cache_skips,
+                "evictions": self._eval_key_cache_evictions,
+            }
+
+    def _evaluation_keys_for(self, serialized: bytes) -> Any:
+        """Return cached deserialized keys, or the serialized bytes when disabled.
+
+        The cache is keyed by SHA-256 of the serialized evaluation key and bounded by
+        serialized-accounting bytes (``HESURROGATE_EVAL_KEY_CACHE_MB``, default 256 MiB,
+        0 disables). Digests and keys are never logged or written; a key larger than the
+        whole cap is used for the request without being retained.
+        """
+        if not isinstance(serialized, (bytes, bytearray)):
+            return serialized
+        payload = bytes(serialized)
+        limit = self._eval_key_cache_limit_bytes
+        if limit <= 0:
+            return payload
+        digest = hashlib.sha256(payload).hexdigest()
+        with self._eval_key_cache_lock:
+            cached = self._eval_key_cache.get(digest)
+            if cached is not None:
+                self._eval_key_cache.move_to_end(digest)
+                self._eval_key_cache_hits += 1
+                return cached[0]
+        parsed = deserialize_evaluation_keys(payload)
+        cost = len(payload)
+        with self._eval_key_cache_lock:
+            existing = self._eval_key_cache.get(digest)
+            if existing is not None:
+                self._eval_key_cache.move_to_end(digest)
+                self._eval_key_cache_hits += 1
+                return existing[0]
+            self._eval_key_cache_misses += 1
+            if cost > limit:
+                self._eval_key_cache_skips += 1
+                return parsed
+            while (
+                self._eval_key_cache
+                and self._eval_key_cache_bytes + cost > limit
+            ):
+                _, (_, evicted_cost) = self._eval_key_cache.popitem(last=False)
+                self._eval_key_cache_bytes -= evicted_cost
+                self._eval_key_cache_evictions += 1
+            self._eval_key_cache[digest] = (parsed, cost)
+            self._eval_key_cache_bytes += cost
+        return parsed
 
     # ------------------------------------------------------------------ metadata
     def metadata(self) -> dict[str, Any]:
@@ -240,6 +354,7 @@ class HEModelServer:
         if not payloads:
             raise ValueError("an inference batch must carry at least one payload")
         server = self._load()
+        evaluation_keys = self._evaluation_keys_for(evaluation_keys)
         outputs: list[bytes] = []
         for payload in payloads:
             result = server.run(payload, evaluation_keys)
@@ -333,6 +448,9 @@ class RuntimePool:
             cached = self._cache.get(key)
             if cached is not None and cached[0] == stamp:
                 return cached[1]
+            if cached is not None:
+                # Model swap: the replaced server's deserialized-key cache is dropped.
+                cached[1].clear_eval_key_cache()
             server = HEModelServer(path, device=self.device, verify=self.verify)
             self._cache[key] = (stamp, server)
             return server
