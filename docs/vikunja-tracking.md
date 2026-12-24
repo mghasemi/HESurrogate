@@ -86,16 +86,16 @@ Cross-check `project_id == 42` before any write — ids collide across projects.
 | P7 | open — 1 of 2 subtasks done |
 | P8.1 (three executed example notebooks) | done |
 | P8.2 (benchmark suite across linear/tree/XGBoost/QAT) | done |
-| P8.3 (deployment + migration guides) | done, hosting still open (Read the Docs or gh-pages needs an account decision) |
-| P8 | done (P8.1–P8.3 closed 2026-12-21; hosting the built site remains an account decision) |
+| P8.3 (deployment + migration guides) | done, published on Read the Docs (<https://hesurrogate.readthedocs.io/en/latest/>) |
+| P8 | done (P8.1–P8.3 closed 2026-12-21; docs hosted on Read the Docs 2026-12-23) |
 | Review task 1126 | done (2026-12-22) — catalogue count 20 + pin test, P8 status, test-count snapshot |
 
 Documentation is now a gate, not a release chore: `docs/` is a Sphinx + MyST site
 (`docs/conf.py`, `.readthedocs.yaml`, `requirements-docs.txt`) with per-module autosummary
 API pages generated from the docstrings. Phase 8 closed the remaining content — the executed
 notebook suite (`docs/notebooks.md`), the deployment guide and the SKSurrogate migration guide
-— so what is left is hosting the built site (Read the Docs or gh-pages), which needs an
-account decision rather than code. The 2026-12-22 coverage audit added `docs/phase0-design.md`
+— and the built site is hosted on Read the Docs at <https://hesurrogate.readthedocs.io/en/latest/>
+(project `hesurrogate`, connected to `mghasemi/HESurrogate`). The 2026-12-22 coverage audit added `docs/phase0-design.md`
 and `docs/phase8-design.md`, expanded `phase1-3-design.md` to P1.1/P1.2/P1.3, refreshed
 `README.md` and `docs/index.md`, completed the API/Web UI pages and the deployment route
 inventory (commit `4ed9415`); `sphinx -W` builds clean.

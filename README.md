@@ -15,8 +15,9 @@ stack.
 > the React/Vite Web UI (`webui/`, including the Federation page), the MCP server and the
 > multi-client federation layer (restricted `.modelcard` import, plaintext aggregation with
 > optional one-shot Gaussian DP, client CLI, evaluation-key caching, benchmark snapshot) are
-> implemented and tested. Two items remain upstream-blocked: `linux/arm64` images and TFHE-rs
-> interoperability. Start with [`docs/index.md`](docs/index.md).
+> implemented and tested. Published documentation: <https://hesurrogate.readthedocs.io/en/latest/>.
+> Two items remain upstream-blocked: `linux/arm64` images and TFHE-rs interoperability.
+> Start with [`docs/index.md`](docs/index.md).
 
 ## Why this is not just "SKSurrogate with a different estimator"
 

@@ -262,8 +262,9 @@ the Docs.
   2048. Bundle save refuses a radix circuit. Design + numbers: `docs/phase7-design.md`.
   **The Rust crate is generated but never compiled**: no Rust toolchain on the host and
   `crates.io` 403 — the manifest and the crate README both say so.
-- **Phase 8 — complete (P8.1–P8.3).** Only publishing the built docs site (Read the Docs or
-  gh-pages, an account decision) remains open.
+- **Phase 8 — complete (P8.1–P8.3).** The built docs site is published on Read the Docs at
+  <https://hesurrogate.readthedocs.io/en/latest/> (project `hesurrogate`, connected to
+  `mghasemi/HESurrogate` `main`, build succeeds with `fail_on_warning`).
   * **P8.1 — complete.** `notebooks/01_fhe_tabular_classification.ipynb`,
     `02_brevitas_qat_surrogate.ipynb`, `03_fhe_explainability_and_fidelity.ipynb`, each
     executed headlessly (`nbclient`, `allow_errors=False`, 0 errors) and shipped **without**
@@ -287,10 +288,10 @@ the Docs.
     evaluation-key and ciphertext bytes, and per-row encrypt/evaluate/decrypt latency across
     linear / tree / XGBoost / QAT on breast-cancer, wine and iris. Failed configurations are
     recorded as failed rows with the error.
-  * **P8.3 — complete (hosting aside).** `docs/deployment.md` (artifacts, keys, routes,
+  * **P8.3 — complete.** `docs/deployment.md` (artifacts, keys, routes,
     gates, §6.4 exclusions as a table) and `docs/migration-from-sksurrogate.md` (concept map,
-    six-step port, what cannot migrate, four measured surprises). Publishing the built site
-    (Read the Docs or gh-pages) is the only part that needs an account decision.
+    six-step port, what cannot migrate, four measured surprises). Published on Read the Docs:
+    <https://hesurrogate.readthedocs.io/en/latest/>.
 - **API (`api/`, `hesurrogate.serve_fhe`) — complete for P0–P8 of
   `hesurrogate_api_implementation_plan.md`.** FastAPI control plane + zero-trust serving
   plane, launched with `uvicorn api.main:create_app --factory`. State lives under

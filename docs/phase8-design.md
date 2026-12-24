@@ -49,8 +49,9 @@ approximately-rounded QAT model compiled three times gave simulated accuracies *
 
 ## Honest gaps
 
-- **The docs site is built but not published.** Read the Docs vs gh-pages is an account
-  decision; `.readthedocs.yaml` and the Sphinx configuration are ready.
+- **The docs site is published on Read the Docs** at
+  <https://hesurrogate.readthedocs.io/en/latest/> (project `hesurrogate`); the
+  `.readthedocs.yaml` and Sphinx configuration use `fail_on_warning: true`.
 - **`HEModelBundle` cannot persist the Brevitas adapter** — `quantized_module_` holds ctypes
   and the trained module trips Brevitas 0.10.2's `UpdateStateDictImpl` enum. Notebook 02
   prints the three members; a state-dict-based persistence path is the follow-up (P4.4's
