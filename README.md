@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/_static/brand/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/_static/brand/logo-light.svg">
+    <img src="docs/_static/brand/logo-light.svg" alt="HESurrogate" width="440">
+  </picture>
+</p>
+
 # HESurrogate
 
 [![Docs](https://img.shields.io/badge/docs-hesurrogate.readthedocs.io-blue)](https://hesurrogate.readthedocs.io/en/latest/)

@@ -1,0 +1,266 @@
+{
+ "contrast_ratios_measured": {
+  "logo-dark wordmark on #0d1117": 15.55,
+  "logo-dark wordmark on #0f1115": 15.53,
+  "logo-light wordmark on #ffffff": 18.28
+ },
+ "created": "2026-12-23",
+ "files": [
+  {
+   "bytes": 184484,
+   "generator": "make_sheets.py",
+   "path": "assets/brand-sheet.html",
+   "sha256": "5b62f40378c51264c13e4992e48d531bf7f272e95037e1f90233b00172ef19ab"
+  },
+  {
+   "bytes": 207888,
+   "generator": "make_sheets.py",
+   "path": "assets/brand-sheet.png",
+   "pixels": [
+    1600,
+    1024
+   ],
+   "sha256": "9cd44fe7fb170258d9f48d48e086da467af1752f128275c872d2db0608872d38"
+  },
+  {
+   "bytes": 157927,
+   "generator": "make_sheets.py",
+   "path": "assets/exploration.html",
+   "sha256": "020c4e83118527da97eab7d839050137313098a315393f1eebc654ae6cdeb8e4"
+  },
+  {
+   "bytes": 184785,
+   "generator": "make_sheets.py",
+   "path": "assets/exploration.png",
+   "pixels": [
+    1600,
+    1024
+   ],
+   "sha256": "a7c14b48870f5bbffdb6a96c795aefdfe9aafaa2f5617075eefef12c5dde6a77"
+  },
+  {
+   "bytes": 5127,
+   "generator": "make_mark.py",
+   "path": "assets/favicon.svg",
+   "sha256": "31806574973a5bd694cdfb402066358dbd58582454d159f283ba855fb1f65469"
+  },
+  {
+   "bytes": 13563,
+   "generator": "make_mark.py",
+   "path": "assets/logo-dark.svg",
+   "sha256": "a94982dbf574f28257b2c2e7a68ed670efb504a44273b66ffe4f010d00344b88"
+  },
+  {
+   "bytes": 13563,
+   "generator": "make_mark.py",
+   "path": "assets/logo-light.svg",
+   "sha256": "0aa5b9920067f70febc374795a92578bff7a8b11b9866600ed66f1f50e58c10f"
+  },
+  {
+   "bytes": 9319,
+   "generator": "make_mark.py",
+   "path": "assets/mark-mono.svg",
+   "sha256": "5b6c94f8a435805414aa1ae644a522e08f19f6d32a467f1ee1e3d4fee447198a"
+  },
+  {
+   "bytes": 9593,
+   "generator": "make_mark.py",
+   "path": "assets/mark.svg",
+   "sha256": "3ec080a4f706f0a2710236a3b178834042ef85478fb825eb761d1c822373f3d8"
+  },
+  {
+   "bytes": 11723,
+   "generator": "make_sheets.py",
+   "path": "assets/social-preview.html",
+   "sha256": "bfabf1dd3a30dd202ac972bc1477057d3316684458af04ce99006ddbcfd18eda"
+  },
+  {
+   "bytes": 190369,
+   "generator": "make_sheets.py",
+   "path": "assets/social-preview.png",
+   "pixels": [
+    1280,
+    640
+   ],
+   "sha256": "6e06f8b583faa83d8fe9bef8327dc20cce64f24f2685f4215d71f09c7279d179"
+  },
+  {
+   "bytes": 6153,
+   "generator": "tools/outline_text.py",
+   "path": "assets/wordmark.json",
+   "sha256": "bbcd50bb93bf4ffffb8fd3f9f64206e30692d9b96cf4d398f996fa4bdd611845"
+  },
+  {
+   "bytes": 9386,
+   "generator": "hand-authored",
+   "path": "brand.md",
+   "sha256": "80db56169d006e19b9d785b16070c9811c97ff05bb1d3e815d842eba0591d26d"
+  },
+  {
+   "bytes": 10024,
+   "generator": "hand-authored",
+   "path": "make_mark.py",
+   "sha256": "af4b2210905bf77b1591ce73a908f1bd508a4e2c48660298d7bb60e0b4ab5793"
+  },
+  {
+   "bytes": 25120,
+   "generator": "hand-authored",
+   "path": "make_sheets.py",
+   "sha256": "fdf6a16f0d384381e35fef593d5ae376d64aef74d2ff0b123ac1c1dc446aa2f2"
+  },
+  {
+   "bytes": 5899,
+   "generator": "hand-authored",
+   "path": "tools/outline_text.py",
+   "sha256": "647654a734cd12262aa0e87961a40f0fd9494f1f0304335e9315b4fc687d941b"
+  }
+ ],
+ "geometric_spec": {
+  "favicon": {
+   "meridians": 6,
+   "rings": 3,
+   "seal": 9.0,
+   "stroke": 1.75,
+   "viewBox": "0 0 32 32"
+  },
+  "funnel": {
+   "decay_exponent": 2.1,
+   "meridian_opacity": 0.55,
+   "meridian_step_deg": 30,
+   "meridian_stroke": 1.4,
+   "meridians": 12,
+   "r_throat": 4.4,
+   "r_top": 44,
+   "ring_stroke": 2.1,
+   "rings": 8,
+   "squash": 0.26,
+   "throat_y": 87.7,
+   "top_y": 17.7
+  },
+  "lockup": {
+   "cap_height": 100,
+   "gap": 52,
+   "mark_ink_height": 176,
+   "stroke_boost": 1.3
+  },
+  "seal": {
+   "chamfer": 5.5,
+   "dot_r": 3.5,
+   "h": 34,
+   "stroke": 2.1,
+   "w": 34
+  },
+  "viewBox": "0 0 128 128"
+ },
+ "licence": "MIT",
+ "licence_note": "All geometry and type outlines in this kit are original to the Atelier workspace. Wordmark outlines derive from Inter Display, (c) 2016-2023 The Inter Project Authors, SIL OFL 1.1; no font software is redistributed. No third-party mark, stock icon or generated raster is used as the mark.",
+ "project": "HESurrogate identity kit 01",
+ "ramp_stops_measured": {
+  "assets/favicon.svg": [
+   {
+    "hex": "#5e84f0",
+    "on_0d1117": 5.44,
+    "on_0f1115": 5.43,
+    "on_white": 3.48
+   },
+   {
+    "hex": "#4257d6",
+    "on_0d1117": 3.21,
+    "on_0f1115": 3.21,
+    "on_white": 5.89
+   },
+   {
+    "hex": "#33929f",
+    "on_0d1117": 5.18,
+    "on_0f1115": 5.18,
+    "on_white": 3.65
+   },
+   {
+    "hex": "#c05c25",
+    "on_0d1117": 4.32,
+    "on_0f1115": 4.32,
+    "on_white": 4.38
+   }
+  ],
+  "assets/logo-dark.svg": [
+   {
+    "hex": "#8aa5ff",
+    "on_0d1117": 8.03,
+    "on_0f1115": 8.01,
+    "on_white": 2.36
+   },
+   {
+    "hex": "#5b7cfa",
+    "on_0d1117": 5.14,
+    "on_0f1115": 5.14,
+    "on_white": 3.68
+   },
+   {
+    "hex": "#4fb3bf",
+    "on_0d1117": 7.69,
+    "on_0f1115": 7.68,
+    "on_white": 2.46
+   },
+   {
+    "hex": "#e07a3c",
+    "on_0d1117": 6.32,
+    "on_0f1115": 6.32,
+    "on_white": 2.99
+   }
+  ],
+  "assets/logo-light.svg": [
+   {
+    "hex": "#2f49c8",
+    "on_0d1117": 2.62,
+    "on_0f1115": 2.62,
+    "on_white": 7.22
+   },
+   {
+    "hex": "#2440b4",
+    "on_0d1117": 2.22,
+    "on_0f1115": 2.22,
+    "on_white": 8.51
+   },
+   {
+    "hex": "#0e7c8a",
+    "on_0d1117": 3.85,
+    "on_0f1115": 3.84,
+    "on_white": 4.92
+   },
+   {
+    "hex": "#b4521e",
+    "on_0d1117": 3.75,
+    "on_0f1115": 3.75,
+    "on_white": 5.04
+   }
+  ],
+  "assets/mark.svg": [
+   {
+    "hex": "#5e84f0",
+    "on_0d1117": 5.44,
+    "on_0f1115": 5.43,
+    "on_white": 3.48
+   },
+   {
+    "hex": "#4257d6",
+    "on_0d1117": 3.21,
+    "on_0f1115": 3.21,
+    "on_white": 5.89
+   },
+   {
+    "hex": "#33929f",
+    "on_0d1117": 5.18,
+    "on_0f1115": 5.18,
+    "on_white": 3.65
+   },
+   {
+    "hex": "#c05c25",
+    "on_0d1117": 4.32,
+    "on_0f1115": 4.32,
+    "on_white": 4.38
+   }
+  ]
+ },
+ "regenerate": "env -u PYTHONPATH /home/mehdi/Code/Atelier/.venv/bin/python make_mark.py",
+ "version": "hesurrogate 0.1.0.dev0 brand assets, kit rev 1"
+}

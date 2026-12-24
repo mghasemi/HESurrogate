@@ -143,7 +143,9 @@ html_theme_options = {
     "sticky_navigation": True,
     "titles_only": False,
 }
-html_static_path: list[str] = []
+html_static_path: list[str] = ["_static"]
+html_logo = "_static/brand/logo-light.svg"
+html_favicon = "_static/brand/favicon.svg"
 html_title = f"HESurrogate {release}"
 html_short_title = "HESurrogate"
 htmlhelp_basename = "HESurrogatedoc"
