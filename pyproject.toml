@@ -15,9 +15,16 @@ keywords = [
     "homomorphic-encryption",
     "fully-homomorphic-encryption",
     "concrete-ml",
+    "concrete-python",
     "tfhe",
     "privacy-preserving-ml",
+    "privacy-preserving-machine-learning",
     "surrogate-optimization",
+    "surrogate-model",
+    "bayesian-optimization",
+    "scikit-learn",
+    "explainability",
+    "model-serving",
 ]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
@@ -109,6 +116,9 @@ all = ["hesurrogate[extras,api,dev]"]
 
 [project.urls]
 Homepage = "https://github.com/mghasemi/HESurrogate"
+Documentation = "https://hesurrogate.readthedocs.io/en/latest/"
+Repository = "https://github.com/mghasemi/HESurrogate"
+Issues = "https://github.com/mghasemi/HESurrogate/issues"
 
 [project.scripts]
 hesurrogate-client = "hesurrogate.federation.cli:main"
