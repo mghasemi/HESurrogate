@@ -78,21 +78,19 @@ jobs:
       # fhe_execute tests here — and never merge them back into one step.
 
       - name: Tier 2 in image (adapters)
-        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools \
-          pytest tests/adapters -m fhe_execute -q -o addopts=""
+        # One physical line per command on purpose: a plain `run:` scalar folds newlines, so a
+        # trailing backslash becomes literal text and breaks tokenisation (measured failure:
+        # `exec: " pytest"` not found, run 51644979093).
+        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools pytest tests/adapters -m fhe_execute -q -o addopts=""
 
       - name: Tier 2 in image (api)
-        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools \
-          pytest tests/api -m fhe_execute -q -o addopts=""
+        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools pytest tests/api -m fhe_execute -q -o addopts=""
 
       - name: Tier 2 in image (compiler, core)
-        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools \
-          pytest tests/compiler tests/core -m fhe_execute -q -o addopts=""
+        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools pytest tests/compiler tests/core -m fhe_execute -q -o addopts=""
 
       - name: Tier 2 in image (hybrid, smoke)
-        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools \
-          pytest tests/hybrid tests/test_environment_smoke.py -m fhe_execute -q -o addopts=""
+        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools pytest tests/hybrid tests/test_environment_smoke.py -m fhe_execute -q -o addopts=""
 
       - name: Tier 2 in image (runtime)
-        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools \
-          pytest tests/runtime -m fhe_execute -q -o addopts=""
+        run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools pytest tests/runtime -m fhe_execute -q -o addopts=""
