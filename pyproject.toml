@@ -110,6 +110,9 @@ all = ["hesurrogate[extras,api,dev]"]
 [project.urls]
 Homepage = "https://github.com/mghasemi/HESurrogate"
 
+[project.scripts]
+hesurrogate-client = "hesurrogate.federation.cli:main"
+
 [tool.setuptools.dynamic]
 version = { attr = "hesurrogate.__version__" }
 
