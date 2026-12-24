@@ -188,7 +188,7 @@ env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs
 | [`docs/api-design.md`](docs/api-design.md) | control plane + serving plane layers, client flow, measurements, gaps |
 | [`docs/guides/cohort-eda.md`](docs/guides/cohort-eda.md) | multi-dataset cohort EDA: compare, linkage, cohort reports (API + Web UI), method contracts, caveats |
 | [`docs/guides/multi-client.md`](docs/guides/multi-client.md) | end-to-end federation walkthrough: model cards → aggregate/DP → compile → gates → promote → client CLI/keys/inference, failure modes |
-| [`docs/webui-design.md`](docs/webui-design.md) | React/Vite SPA: phases P0.1–P9, page map, cohort-EDA pages, tests, Docker |
+| [`docs/webui-design.md`](docs/webui-design.md) | React/Vite SPA: phases P0.1–P9 plus the F6.4 Federation page, page map, cohort-EDA pages, tests, Docker |
 | [`docs/deployment.md`](docs/deployment.md) | operator guide, artifacts, keys, routes, gates, exclusions |
 | [`docs/migration-from-sksurrogate.md`](docs/migration-from-sksurrogate.md) | porting a SKSurrogate task and what cannot migrate |
 | [`docs/notebooks.md`](docs/notebooks.md) | the three executed example notebooks |

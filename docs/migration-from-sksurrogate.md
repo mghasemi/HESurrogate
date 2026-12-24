@@ -114,6 +114,7 @@ can accept. The canonical list is the OpenAPI document the control plane serves
 | `POST /api/explain/{task}` (fitted model) | `POST /api/explain/{task}/{version}/{global,sensitivity}` | Explanations evaluate the **simulated circuit**, against a named record. |
 | `GET /api/experiments` (dashboard) | kept by `api/routers/legacy.py` | The Phase-6 dashboard surface still answers; the domain route is `…/{task}/run`. |
 | — | `POST /api/datasets/{task}/compare`, `…/linkage`, `GET …/cohort-report` | New: plaintext multi-dataset cohort EDA, linkage diagnostics and report exports; no SKSurrogate counterpart. |
+| — | `POST/GET /api/federation/{task}/imports…`, `POST /api/federation/{task}/aggregate`, `GET …/aggregations[/{id}]` | New: restricted `.modelcard` model exchange and plaintext aggregation with optional one-shot Gaussian DP; compile the draft through the existing bundle route with `federation_aggregation=<id>`. |
 
 ## What the migration costs
 

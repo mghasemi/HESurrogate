@@ -197,18 +197,24 @@ hesurrogate-client predict --api http://localhost:8013 --task toy --ref producti
 hesurrogate-client status --specs /tmp/he-client-specs
 ```
 
-Example transcript shape (field names; values host-specific):
+Example transcript shape (abridged, pretty-printing omitted; field names match the CLI;
+values are host-specific):
 
 ```text
 $ hesurrogate-client status --specs /tmp/he-client-specs
-{"task_name": "toy", "model_version": "v1", "n_features": 4, "classes": [0, 1],
- "schema_sha256": "...", "key_set_id": "...", "has_keys": true}
+{"specs_dir": "/tmp/he-client-specs", "schema_sha256": "...", "task_name": "toy",
+ "model_version": "v1", "task": "classifier", "classes": [0, 1], "n_features": 4,
+ "feature_names": ["f0", "f1", "f2", "f3"], "client_specs_sha256": "...",
+ "has_keys": true, "mode": "client"}
 $ hesurrogate-client upload-key --api http://localhost:8013 --task toy --ref production \
     --specs /tmp/he-client-specs --key-uid-out /tmp/key-uid.json
-{"key_uid": "...", "task_name": "toy", "model_version": "v1", "evaluation_key_bytes": 37731224}
+{"key_uid": "...", "model_version": "v1", "bytes": 37731224,
+ "key_uid_out": "/tmp/key-uid.json"}
 ```
 
-(Lines above are wrapped only for width.) `--key-uid` sends a stored key reference; without it
+The actual CLI prints indented JSON; the full binding record (`key_uid`, `task`, `ref`,
+`model_version`, `key_set_id`, `bytes`, `sha256`, `created_at`) is written to `--key-uid-out`.
+`--key-uid` sends a stored key reference; without it
 the CLI sends inline `evaluation_keys` as a multipart part. `--chunk-size` controls rows per
 encrypted request (default `max_rows`); `--proba` is classifier-only and adds one
 `proba_<class>` column per class next to the label. Two independent clients each run `keygen`

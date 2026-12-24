@@ -89,6 +89,40 @@ The control plane runs **one** uvicorn worker: the job manager, the log ring buf
 runtime pool live in the process, so a second worker would own half the job records. Scale by
 replicas over a shared registry, not by threads.
 
+### API process environment variables
+
+Storage: `HESURROGATE_API_HOME` (default `./var/hesurrogate-api`) is the process root;
+`HESURROGATE_STATE_DIR` overrides where the legacy dashboard's `experiments.jsonl` lives
+(default: the API home); `HESURROGATE_REGISTRY_ROOT` points at the bundle registry;
+`HESURROGATE_HYBRID_ROOT` is the directory of `*.hybridbundle` entries mounted under
+`/api/hybrid/<model>` (default `<root>/hybrid`).
+
+Auth (see **Identity and access** below): `HESURROGATE_API_KEY` (shared break-glass key),
+`HESURROGATE_REQUIRE_AUTH` (`1`/`true`/`yes` requires a credential), bootstrap
+`HESURROGATE_ADMIN_USERNAME` / `HESURROGATE_ADMIN_PASSWORD`, `HESURROGATE_SESSION_TTL`
+(seconds, default `604800` = 7 days), `HESURROGATE_SESSION_COOKIE_SECURE` (`1` adds the
+`Secure` cookie flag behind HTTPS), and `HESURROGATE_API_CORS_ORIGINS` (comma-separated extra
+origins; unset allows only localhost/127.0.0.1 on any port).
+
+| Variable | Default | Effect |
+| :--- | :--- | :--- |
+| `HESURROGATE_MODE` | unset | `dev` or `prod` makes the default job isolation `process`; otherwise it defaults to `thread` |
+| `HESURROGATE_JOB_ISOLATION` | `thread` (or `process` under `MODE=dev|prod`) | `process` runs each heavy job in its own process group so Stop/deadlines can terminate it; `thread` is for embedded/test paths |
+| `HESURROGATE_JOB_TIMEOUT_S` | `3600` | hard wall-clock deadline per job (`0` disables; enforced only under `process` isolation) |
+| `HESURROGATE_JOB_STOP_GRACE_S` | `20` | seconds a paused/timed-out job gets to checkpoint before its process group is killed |
+| `HESURROGATE_JOB_CANCEL_GRACE_S` | `2` | seconds a cancelled job gets before its process group is killed (`0` kills immediately) |
+| `HESURROGATE_RATE_LIMIT` | off | `1`/`true`/`yes` enables per-client token buckets for job submissions and inference; buckets are per process |
+| `HESURROGATE_RATE_LIMIT_JOBS_PER_MINUTE` | `60` | job-submission rate when rate limiting is enabled |
+| `HESURROGATE_RATE_LIMIT_INFERENCE_PER_MINUTE` | `300` | inference-request rate when rate limiting is enabled |
+| `HESURROGATE_API_CORS_ORIGINS` | unset | extra comma-separated CORS origins allowed to call the API |
+| `HESURROGATE_SESSION_TTL` | `604800` | browser session lifetime in seconds |
+| `HESURROGATE_SESSION_COOKIE_SECURE` | off | adds the `Secure` flag to the session cookie (enable behind HTTPS) |
+
+Size/effort caps live next to the features they protect: `HESURROGATE_MAX_UPLOAD_MB` (256),
+`HESURROGATE_MAX_EVAL_KEY_MB` (512), `HESURROGATE_EVAL_KEY_CACHE_MB` (256, `0` disables),
+`HESURROGATE_MAX_KEYS_PER_TASK` (8), `HESURROGATE_KEY_TTL_HOURS` (24, `0` disables),
+`HESURROGATE_MAX_MODELCARD_MB` (64), and `HESURROGATE_MAX_IMPORTS_PER_TASK` (32).
+
 ## Route inventory
 
 The canonical reference is the OpenAPI document the app serves itself —
@@ -122,8 +156,8 @@ for path, ops in sorted(schema['paths'].items()):
 | `POST /api/explain/{task}/{version}/{global,sensitivity}`, `POST /api/reports/{task}/explain` | control | explainability (client side, plaintext or simulated) |
 | `GET /api/reports/{task}/partitions`, `…/{job_id}`, `…/{job_id}/{filename}` | control | report jobs and generated artifacts |
 | `POST /api/gates/{task}/{version}/evaluate` | control | five named verdicts before promotion |
-| `POST/GET /api/federation/{task}/imports`, `GET/DELETE …/imports/{import_id}` | control | restricted `.modelcard` import (JSON + `.npz`, no pickle); F1 |
-| `POST …/federation/{task}/aggregate`, `GET …/{task}/aggregations[/{id}]` | control | plaintext aggregation draft (`mean`/`sample_weighted`/`forest_union`) with optional one-shot Gaussian DP (`dp`); compile via `POST /api/bundles/{task}/{version}/compile` with `federation_aggregation=<id>`; F2/F3 |
+| `POST/GET /api/federation/{task}/imports`, `GET/DELETE …/imports/{import_id}` | control | restricted `.modelcard` import (JSON + `.npz`, no pickle); import records include `schema_sha256`; F1 |
+| `POST /api/federation/{task}/aggregate`, `GET …/{task}/aggregations[/{id}]` | control | plaintext aggregation draft (`mean`/`sample_weighted`/`forest_union`) with optional one-shot Gaussian DP (`dp`); compile via `POST /api/bundles/{task}/{version}/compile` with `federation_aggregation=<id>`; F2/F3 |
 | `GET/POST /api/registry…`, `POST …/{promote,recompile,rollback}`, `POST/DELETE …/aliases…` | control | architecture-gated lifecycle, aliases, rollback |
 | `GET/POST /api/projects…`, `GET/PATCH …/{project_id}`, `POST …/evidence` | control | hypotheses and append-only evidence |
 | `GET /api/models`, `GET /api/models/{task}/{ref}/client-specs` | serving | what this server can serve; the **client-only** archive |
