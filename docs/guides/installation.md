@@ -49,7 +49,7 @@ This cuts the environment from ~6.2 GB to ~2.2 GB without changing behaviour.
 
 | File | Contents | Who needs it |
 | :--- | :--- | :--- |
-| `requirements-core.txt` | `concrete-ml==1.9.0`, `concrete-python==2.10.0`, `numpy==1.26.4`, `pandas==2.0.3`, `scikit-learn==1.5.0`, `scipy`, `joblib`, `SKSurrogate` | library installs (`pip install hesurrogate`) |
+| `requirements-core.txt` | `concrete-ml==1.9.0`, `concrete-python==2.10.0`, `numpy==1.26.4`, `pandas==2.0.3`, `scikit-learn==1.5.0`, `scipy`, `joblib`, `cloudpickle`, `requests`, `SKSurrogate` | library installs (`pip install hesurrogate`) |
 | `requirements-extras.txt` | SALib, eli5, matplotlib, category-encoders, tqdm | explainability, sensitivity, plots |
 | `requirements-api.txt` | FastAPI, uvicorn, python-multipart | control plane (`api/`), Web UI |
 | `requirements-dev.txt` | all of the above + pytest, xdist, httpx, pygments, ruff | contributors, CI, Docker |

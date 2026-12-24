@@ -39,3 +39,11 @@ joblib>=1.3
 # (concrete.ml's ONNX->numpy tree inference is a local lambda). Plain pickle refuses
 # lambdas by name; cloudpickle serialises them by value. Pure-Python, no build step.
 cloudpickle>=2.2
+
+# concrete-ml 1.9.0 imports `requests` at module scope in
+# `concrete/ml/torch/hybrid_model.py` but never declares it (the wheel resolves without
+# it). `hesurrogate.adapters.hybrid` / `runtime/client/hybrid.py` reach that module, so
+# without this line every hybrid test dies with ModuleNotFoundError on a clean install —
+# measured in CI run 51508056104 and inside the Docker dev image. Pure Python, no pin
+# interaction with the compiled concrete-python wheel, so a lower bound is enough.
+requests>=2.31

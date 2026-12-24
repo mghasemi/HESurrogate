@@ -234,7 +234,7 @@ env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs
 
 | File | Contents | Who needs it |
 | :--- | :--- | :--- |
-| `requirements-core.txt` | `concrete-ml==1.9.0`, `concrete-python==2.10.0`, `numpy==1.26.4`, `pandas==2.0.3`, `scikit-learn==1.5.0`, `scipy`, `joblib` | `pip install hesurrogate` |
+| `requirements-core.txt` | `concrete-ml==1.9.0`, `concrete-python==2.10.0`, `numpy==1.26.4`, `pandas==2.0.3`, `scikit-learn==1.5.0`, `scipy`, `joblib`, `cloudpickle`, `requests` | `pip install hesurrogate` |
 | `requirements-extras.txt` | SALib, eli5, matplotlib, category-encoders, tqdm | explainability / sensitivity / plots |
 | `requirements-api.txt` | FastAPI, uvicorn, python-multipart | control plane (`api/`), web UI |
 | `requirements-dev.txt` | all of the above + pytest, xdist, httpx, pygments, ruff | contributors, CI, Docker |

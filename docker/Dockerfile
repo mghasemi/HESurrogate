@@ -112,6 +112,9 @@ COPY hesurrogate_mcp ./hesurrogate_mcp
 COPY api ./api
 # The compiled React control plane (Web UI P8.3); api/webui.py serves /app/webui/dist.
 COPY --from=webui /webui/dist ./webui/dist
+# The Phase-6 single-file dashboard stays the documented fallback (api/webui.py), so it
+# must exist in the image or `webui_mode` degrades to "missing" and `/` answers 404.
+COPY webui/legacy ./webui/legacy
 RUN /opt/venv/bin/python -m pip install --no-deps . \
     && useradd --create-home --uid 10001 --shell /usr/sbin/nologin hesurrogate \
     && mkdir -p /data \
@@ -166,6 +169,9 @@ COPY hesurrogate ./hesurrogate
 COPY hesurrogate_mcp ./hesurrogate_mcp
 COPY api ./api
 COPY tests ./tests
+# Same reason as the runtime stage: the legacy dashboard is the fallback the API tests
+# assert on, and it lives outside the package, so it must be copied explicitly.
+COPY webui/legacy ./webui/legacy
 RUN /opt/venv/bin/python -m pip install --no-deps -e . \
     && useradd --create-home --uid 10001 --shell /usr/sbin/nologin hesurrogate \
     && chown -R hesurrogate:hesurrogate /app

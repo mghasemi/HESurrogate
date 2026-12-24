@@ -39,13 +39,15 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
 
-      - name: Install the pinned FHE stack
+      - name: Install the verified dev stack
         run: |
           python -m pip install --upgrade pip
-          # requirements-core.txt carries the exact concrete-ml / concrete-python
-          # pins; Tier 1 does not need the extras/API tiers.
-          python -m pip install -r requirements-core.txt
-          python -m pip install pytest pytest-timeout pytest-xdist ruff
+          # Tier 1 runs the whole fast suite, not just the FHE core: tests/api needs the
+          # FastAPI/uvicorn stack, tests/mcp the MCP SDK, tests/explain SALib+matplotlib.
+          # requirements-dev.txt is exactly core + extras + api + test tooling (pytest,
+          # xdist, httpx, ruff), i.e. what README and AGENTS.md call the CI tier. Installing
+          # requirements-core.txt alone left 45 modules unimportable — CI run 51508056104.
+          python -m pip install -r requirements-dev.txt
 
       - name: Install the package
         run: python -m pip install -e . --no-deps
