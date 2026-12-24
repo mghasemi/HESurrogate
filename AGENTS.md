@@ -83,7 +83,7 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 Current suite size (2026-12-23, measured on the dev host): **506** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute"`), **17** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **523** collected; plus **76** Vitest tests (12 files) in `webui/`.
+(`fhe_compile`/`fhe_execute`), **523** collected; plus **86** Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -490,7 +490,7 @@ the Docs.
   snapshot `benchmarks/api_cohort.json` (`benchmarks/api_cohort.py`). Known limits:
   same-task cohorts only (cross-task refs deferred), joint pairwise p-values uncorrected,
   two-column composite keys only, no fuzzy/probabilistic linkage, PDF needs LuaLaTeX.
-- **Federation plan (Vikunja project 45) — F0–F5 complete; F6 open.**
+- **Federation plan (Vikunja project 45) — F0–F6 complete.**
   `hesurrogate_federation_implementation_plan.md` (repo root, git-ignored) specifies the
   multi-client ecosystem: restricted `.modelcard` import (JSON + `.npz`, no pickle),
   plaintext aggregation (`mean`/`forest_union`), opt-in one-shot Gaussian DP on released
@@ -556,6 +556,17 @@ the Docs.
   depth-3 tree 36 PBS: keygen ~0.52/0.56 s, 37,731,224 B eval key each, encrypt 56–73 ms,
   decrypt ~1.1–1.3 ms/row, HTTP first 1,262→141 ms after cache, cached direct run
   351→225.6 ms, parse 45.6 ms). Fast 500 → 506, Tier-2 17.
+  **F6** completed the federation docs/UI/benchmark/tracker phase: `docs/guides/multi-client.md`
+  is the operator+client walkthrough (model cards → aggregate/DP → compile → gates → promote →
+  client CLI transcript, DP parameter guide/guarantees, independent-vs-shared key table,
+  failure modes); `docs/federation-design.md` §F6 carries the measured table; deployment,
+  architecture, README, docs index/api index and webui-design are synced; the Web UI
+  `/federation` page (`webui/src/pages/Federation.tsx`, `api/federation.ts`, types, 10 Vitest
+  tests) covers imports + validation errors, aggregation form with weights and DP toggle/warning,
+  drafts with provenance/DP badge and compile hand-off; `benchmarks/p9_federation.py` now writes
+  `.json` + `.md` with aggregation-by-strategy, DP overhead, compile/keygen/predict, two-client
+  serving, key-load share and 3 failed-row recordings; import records add `schema_sha256`.
+  Vitest 76/12 → **86/14**; fast 506, Tier-2 17, collected 523.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

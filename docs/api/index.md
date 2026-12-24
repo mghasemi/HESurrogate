@@ -132,9 +132,10 @@ a compiled-concrete wheel.
 ```
 
 `api/federation.py` and `api/routers/federation.py` (host app, imported via `api.main`) expose
-the import routes documented in {doc}`../federation-design` §F1. The client CLI and
-`.hepayloads` container are documented in {doc}`../guides/multi-client` and
-{doc}`../federation-design` §F4.
+the import routes (F1), aggregation drafts and DP provenance (F2/F3). The operator/client
+walkthrough is documented in {doc}`../guides/multi-client`; the design record and measured
+tables are {doc}`../federation-design`. The Web UI Federation page is covered in
+{doc}`../webui-design`.
 
 `api/` (FastAPI control plane), `webui/` (React/Vite SPA; legacy single-file dashboard in
 `webui/legacy/index.html`) and `hesurrogate_mcp/`

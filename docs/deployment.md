@@ -51,6 +51,17 @@ parts such as `secret_key` are 422 `unexpected-key-part`. The serving runtime ca
 deserialized evaluation keys in a bounded in-memory LRU (`HESURROGATE_EVAL_KEY_CACHE_MB`,
 default 256 MiB, `0` disables; dropped on model swap, never logged or written).
 
+Federation provenance travels with a compiled bundle: a draft compiled through
+`POST /api/bundles/{task}/{version}/compile` with `federation_aggregation=<id>` records
+`configuration.federation` in the manifest (parties, card hashes, strategy/weights,
+preprocessor policy/digest and `dp`: the full Gaussian block or the explicit string `"none"`).
+`GET /api/bundles/{task}/{version}/run-config` exposes the block as `federation` and the
+DP label as `differential_privacy` (`DP: ε=…, δ=…` or `DP: none`); `report.md` prints a
+`Differential privacy: …` line and the gates verdict carries the same label. The DP block
+protects only the released averaged parameter vector under a single release — it is not
+per-row local DP, DP-SGD, DP trees or secure aggregation (see `docs/federation-design.md` §F3
+and the multi-client guide).
+
 The **hybrid** runtime (a model with server-side segments) is the other exception — it owns a
 key directory and therefore a key lifecycle: per-instance directory, per-key and total size
 caps, a key count cap, and a TTL sweep on every request. The standalone `serve_fhe` app keeps

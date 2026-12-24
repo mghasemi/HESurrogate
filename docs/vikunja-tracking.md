@@ -105,6 +105,7 @@ and their parents (1014, 1046).
 
 Test state (2026-12-23): `pytest -m "not fhe_compile and not fhe_execute"` → 506 tests;
 the full suite collects 523 (17 Tier-2 `fhe_compile`/`fhe_execute` tests) on this host.
+Web UI Vitest: 86 tests in 14 files (`npm run test` in `webui/`).
 That count includes the API and Web UI phases, which landed after the earlier 270-test
 snapshot. Phase 6 added 41 tests (protocol framing, client schema + encrypted roundtrip,
 runtime gates and HTTP, control plane, MCP tools, and the main-thread-compilation pin);
@@ -245,7 +246,7 @@ CLI / dataset-payload helper, and the federation docs are new**.
 | Project | **HESurrogate Federation — Multi-Client Models, Keys & DP** |
 | Project id | **45** |
 | Tasks | 33 (7 phase parents + 26 subtasks) |
-| State | open — 26 done (F0–F5 + 20 subtasks closed 2026-12-23), 7 open |
+| State | complete — 33 done (F0–F6 + 26 subtasks closed 2026-12-23), 0 open |
 
 | Plan item | Global task id |
 | :--- | ---: |

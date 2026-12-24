@@ -415,6 +415,64 @@ with third-user 403s, admin describe/list behaviour, cross-version 409, multipar
 secret-key/multiple-part 422s (Tier-2 two-client inference unchanged and re-run passing).
 Fast tier 500 → **506**, Tier-2 17, total 517 → **523** collected.
 
+## F6 — documentation, Federation UI, benchmark snapshot, tracker sync
+
+**What landed.**
+- **F6.1** `docs/federation-design.md` (why the stage exists, trust model, chosen/rejected
+  decisions, F0–F6 measured tables, deliberate non-goals and honest gaps).
+- **F6.2** `docs/guides/multi-client.md` rewritten as the operator + client walkthrough:
+  party `.modelcard` export → coordinator import → aggregate (mean/weighted/forest_union,
+  with/without DP) → compile draft → gates → promote → per-client `fetch-specs`/`keygen`/
+  `upload-key`/`encrypt`/`predict`/`status` transcript; DP parameter guide and
+  guarantees/non-guarantees; independent-vs-shared key table; failure-mode/refusal table.
+- **F6.3** synced `docs/deployment.md` (federation route table + provenance/DP note),
+  `docs/architecture.md` (federation plane paragraph + package row), `README.md`,
+  `docs/index.md`, `docs/api/index.md`, `docs/webui-design.md` (page map + F6.4 section),
+  `AGENTS.md`, `docs/vikunja-tracking.md`.
+- **F6.4** `webui/src/pages/Federation.tsx` + `webui/src/api/federation.ts` (+ types in
+  `api/types.ts`): imports table (party, family, schema hash, bytes, uploader, time), upload
+  `.modelcard` with validation errors surfaced, aggregation form (strategy, party weights for
+  `sample_weighted`, DP toggle with ε/δ/clip and inline scope warning, import selection),
+  aggregation drafts with provenance + DP badge + JSON preview, and compile hand-off
+  (`federation_aggregation=<id>` on the bundles compile route) with job polling and links to
+  Model Bundles / Jobs. Route `/federation` in the "2. Model" group. Backend additive field:
+  import records now include `schema_sha256` (computed from `feature_names`/`dtypes`) so the
+  table can show it; pinned in `tests/api/test_federation_imports.py`. No browser encryption.
+- **F6.5** `benchmarks/p9_federation.py` → `benchmarks/p9_federation.json` +
+  `benchmarks/p9_federation.md` (Markdown regenerated from the JSON): aggregation time by
+  strategy, DP overhead, compile/keygen/predict cost for the aggregated mean linear model,
+  two independent clients on one served tree circuit, key-load share, and refused
+  configurations recorded as failed rows with their error.
+- **F6.6** tier accounting and suite totals (below).
+
+**Measured (this host, 2026-12-23; `benchmarks/p9_federation.json`).**
+
+| Quantity | Value |
+| :--- | ---: |
+| aggregation `mean` / `sample_weighted` / `forest_union` (2 linear/tree parties) | 0.098 / 0.068 / 0.272 ms |
+| aggregation `mean` + DP (ε=1, δ=1e-5, clip=1) | 0.446 ms (overhead 0.348 ms, 4.55×) |
+| DP block | sensitivity 1.0, σ=3.7306, achieved ε=1.0, δ(σ)≤δ: true |
+| refused rows | 3 (`forest_union`+DP, `mean` over tree cards, `sample_weighted` without weights), all `AggregationError` |
+| compiled aggregated linear model | compile 0.0497 s, keygen 0.000339 s, simulate 2 rows 0.0401 s, execute 1 row 0.0043 s, 0 PBS / 11-bit accumulator, labels agree |
+| served tree bundle | compile 0.4470 s, register 0.0296 s, 36 PBS; 4,853 / 946 / 6,837 / 3,261 B |
+| two independent clients keygen / evaluation key | 0.450 and 0.556 s; 37,731,224 B each |
+| per-row encrypt (a / b) | 54.1–70.7 ms / 57.2–69.9 ms |
+| per-row HTTP round trip (a / b, first → cached) | 1,243.1 → 128.2 ms / 268.4 → 143.2 ms |
+| per-row decrypt (a / b) | 1.13–1.16 ms / 1.13–1.20 ms |
+| labels vs simulation | both clients true |
+| `EvaluationKeys.deserialize` median | 48.4 ms |
+| direct `HEModelServer.run` first (miss) vs cached | 342.8 ms vs 217.0 ms (ratio 0.633) |
+
+**F6.4 tests.** `webui/src/api/federation.test.ts` (5) and
+`webui/src/pages/Federation.test.tsx` (5): upload multipart part, list/detail/aggregate body
+pass-through, empty state, imports table + validation error, DP form body + inline warning,
+sample-weighted weights and `forest_union`+DP block, provenance inspection + DP badge,
+compile hand-off + status + links. Vitest 76 / 12 files → **86 / 14 files**; `npm run build`
+and `npm run lint` clean (zero warnings).
+
+**F6.6 totals.** Fast tier **506** tests, Tier-2 **17** tests, **523** collected; Vitest
+**86** tests / 14 files; `ruff check .` clean; `sphinx -b html -W --keep-going` succeeded.
+
 ## Deliberate non-goals
 
 - No training on encrypted data, no DP-SGD, no local DP, no secure aggregation, no threshold or
@@ -426,9 +484,9 @@ Fast tier 500 → **506**, Tier-2 17, total 517 → **523** collected.
 
 ## Honest gaps
 
-- F6 is not implemented yet. The full end-to-end multi-client guide, the Federation UI,
-  benchmark packaging and final docs sync are specified in the plan and tracked in Vikunja
-  project 45; F0–F5 above are the current boundary.
+- F0–F6 are implemented. The Web UI Federation page is covered by Vitest component tests
+  and the backend routes by `tests/api/test_federation_*.py`; there is no Playwright/E2E
+  spec for `/federation` yet (the cohort pages have the same gap).
 - The `.hepayloads` container is a transport artifact (there is no server endpoint that
   ingests the archive itself yet); the CLI `predict` command encrypts CSV rows on the fly.
   `fetch-specs` requires an archive member set limited to the four client-specs files.
@@ -440,4 +498,5 @@ Fast tier 500 → **506**, Tier-2 17, total 517 → **523** collected.
   `torch_state` cards cover plain modules / state dicts only for now.
 - DP over trees, repeated releases and training are out of scope; the F3 mechanism protects one
   released averaged parameter vector only.
-- The evaluation-key deserialization cost above is measured but not yet optimised (F5.3).
+- The evaluation-key cache is per server instance and is bounded in serialized bytes; it is
+  dropped on model swap and never persisted, so a process restart re-parses each key once.

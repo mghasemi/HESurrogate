@@ -147,9 +147,10 @@ task: {doc}`migration-from-sksurrogate`.
 | {doc}`phase6b-design` | hybrid pipelines: per-segment circuits, `.hybridbundle`, client loading, simulate gate, runtime and key policy |
 | {doc}`phase7-design` | MLIR/Rust export and why TFHE-rs interoperability is refused on this pin |
 | {doc}`phase8-design` | example notebooks, benchmark suite and the documentation site |
+| {doc}`federation-design` | federation F0–F6: trust model, `.modelcard` import, aggregation + one-shot DP, client CLI, serving measurements, gaps |
 | {doc}`api-design` | control plane + serving plane layers, client workflow, measurements, gaps |
 | {doc}`guides/cohort-eda` | how to compare, link and report on multiple datasets (API + Web UI), method contracts and interpretation caveats |
-| {doc}`guides/multi-client` | client CLI (`fetch-specs` → `keygen` → `upload-key` → `encrypt` → `predict`), `.hepayloads` container format, batch SDK helpers and security notes |
+| {doc}`guides/multi-client` | end-to-end federation walkthrough (model cards → aggregate/DP → compile → gates → promote → client CLI/keys/inference), DP guide, failure modes |
 | {doc}`webui-design` | React/Vite SPA: page map, phases P0.1–P9, tests and Docker packaging |
 | {doc}`deployment` | artifacts, keys, routes, gates, exclusions, ops notes |
 | {doc}`migration-from-sksurrogate` | concept map, porting steps, what cannot migrate |

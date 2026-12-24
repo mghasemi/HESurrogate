@@ -8,7 +8,7 @@ mirroring `hesurrogate_web_ui_implementation_plan.md` (local-only, `~/Downloads/
 
 ## Page map
 
-The SPA has 20 routes in six sidebar groups (`webui/src/layout/navigation.ts`), served by
+The SPA has 21 routes in six sidebar groups (`webui/src/layout/navigation.ts`), served by
 lazy-loaded page chunks under `webui/src/pages/`:
 
 | Group | Route | Page | Documented in |
@@ -26,6 +26,7 @@ lazy-loaded page chunks under `webui/src/pages/`:
 | 2. Model | `/evaluation` | Evaluation | P4 |
 | 2. Model | `/explain` | Explain | P4 |
 | 2. Model | `/bundles` | Model Bundles | P3 |
+| 2. Model | `/federation` | Federation | F6.4 |
 | 3. Release | `/quality-gates` | Quality Gates | P5 |
 | 3. Release | `/registry` | Registry & Deployment | P5 |
 | 4. Operate | `/keys` | Evaluation Keys | P6 |
@@ -1097,3 +1098,50 @@ and display a plaintext/no-FHE-claim banner.
   resets selections/options.
 - **PDF remains a synchronous request**: a real cohort takes tens of seconds to compile with
   LuaLaTeX; the button shows a pending state but there is no job/progress stream.
+
+## F6.4 — Federation page
+
+A lazy-loaded page under the "2. Model" sidebar group (`/federation`,
+`webui/src/pages/Federation.tsx`) over the federation API (`webui/src/api/federation.ts`, types
+in `api/types.ts`):
+
+- **Party imports**: `.modelcard` upload (multipart `file`), validation errors surfaced inline
+  (422 detail from the restricted-archive validator), imports table with party id, family,
+  schema SHA-256 (backend now returns `schema_sha256`), bytes, uploader and uploaded time, plus
+  per-row include checkboxes for aggregation.
+- **Aggregation form**: strategy selector (`mean` / `sample_weighted` / `forest_union`),
+  per-party weight inputs for `sample_weighted`, DP toggle revealing ε/δ/clip norm inputs and
+  an inline scope warning (one-shot Gaussian on released parameters only; not local DP/DP-SGD/
+  DP trees/secure aggregation; refused with `forest_union`); client-side validation disables
+  submit on fewer than two selected imports, non-positive weights, δ ≥ 0.1 or the blocked
+  combination.
+- **Aggregation drafts**: table with draft id, strategy, parties, bit width, DP badge
+  (`DP: ε=…, δ=…` or `DP: none`), timestamp and Inspect. Inspect loads the draft's
+  `federation.json` preview, key provenance (schema/preprocessor digests, policy, σ and
+  achieved ε when DP is present, files) and the **Compile draft** card: version name defaults
+  to `fed-<draft id>`, training/calibration partitions prefill from the draft, submit posts
+  `federation_aggregation=<id>` to `POST /api/bundles/{task}/{version}/compile`, polls
+  `/api/bundles/{task}/compile/{job_id}` until terminal, and links to Model Bundles and Jobs.
+  No encryption runs in the browser.
+
+### Tests and measured checks (2026-12-23)
+
+| File | Coverage |
+| :--- | :--- |
+| `src/api/federation.test.ts` | multipart upload path/part, list/detail/delete, aggregate body pass-through |
+| `src/pages/Federation.test.tsx` | empty state; imports table + validation error; DP body + inline warning; sample-weighted weights and `forest_union`+DP block; provenance inspection + DP badge; compile hand-off, polled status and links |
+
+| Check | Result |
+| :--- | :--- |
+| `npm run test` (Vitest) | **86 tests / 14 files** pass (was 76 / 12); 10 new tests in 2 files |
+| `npm run build` / `npm run lint` | clean (`tsc -b && vite build`; oxlint exit 0, zero warnings) |
+| Backend pin | `tests/api/test_federation_imports.py` asserts `schema_sha256` from the import record |
+
+### Honest gaps (F6.4)
+
+- **No Playwright/E2E spec for `/federation`**; coverage is Vitest component tests with mocked
+  API and the backend route tests. The preprocessor policy selector (`identity`/`fit`/
+  `supplied`) is not exposed in the UI — the form submits `identity`, matching the default
+  coordinator policy; operators needing `fit`/`supplied` use the API directly.
+- **One compile job per inspected draft** is tracked at a time in page state; a page reload
+  loses the job id (the Jobs page still shows it).

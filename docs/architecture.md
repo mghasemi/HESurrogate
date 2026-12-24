@@ -63,6 +63,21 @@ bounds, its cryptographic parameters and its measured agreement with simulation:
   checksums, and `HEModelRegistry` refuses to promote a circuit compiled for another
   `os`/`arch`/`device`.
 
+## 6. Federation is a plaintext coordinator plane
+
+The multi-client ecosystem (phases F0–F6) adds a **restricted model interchange and aggregation**
+layer without changing the serving invariant. Parties train locally and export a restricted
+`.modelcard` (JSON + `.npz`, no pickle/joblib); the coordinator — a **plaintext trust boundary**
+— validates cards, aggregates them (`mean`/`sample_weighted` for linear/torch_state,
+`forest_union` for trees, with optional one-shot Gaussian DP on the released averaged
+parameters), compiles the draft through the normal bundle stage and registers it with
+`configuration.federation` provenance. One key-agnostic `server.zip` then serves any number of
+clients, each with its own key pair: the server receives ciphertexts and public evaluation keys
+only, and the private key never leaves a client. There is no encrypted training, no
+multi-key/threshold FHE, no secure aggregation, no encrypted linkage/PSI, and no browser
+encryption. The design record is `docs/federation-design.md`; the operator/client walkthrough
+is `docs/guides/multi-client.md`.
+
 ## Testing tiers
 
 | tier | command | allowed to touch |
@@ -84,6 +99,7 @@ takes more than a few seconds carries `fhe_compile`; anything calling `keygen()`
 | `hesurrogate.compiler` | calibration, compilation, the split and hybrid verification gates |
 | `hesurrogate.bundle` | `.hebundle` / `.hybridbundle` packaging, schema-v2 manifest provenance, architecture-gated registry, Rust-crate export |
 | `hesurrogate.explain` | the single `fhe=` funnel, importance, ALE, Sobol/Morris sensitivity, conformal, nested CV, fidelity, reports |
+| `hesurrogate.federation` | restricted `.modelcard` interchange, plaintext aggregation + optional one-shot Gaussian DP, client CLI |
 | `hesurrogate.runtime` | client crypto SDK, server FHE runtime, hybrid server and its key policy, the wire protocol |
 | `hesurrogate.serve_fhe` | the one-bundle standalone server (`serve_fhe`, `create_app`) — the FHE analogue of SKSurrogate's `serve` |
 | `hesurrogate.control` | the in-process experiment/evaluation runner and the subprocess hop used by anything that compiles |

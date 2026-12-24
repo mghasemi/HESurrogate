@@ -1,21 +1,176 @@
-# Multi-client federation — client CLI and `.hepayloads`
+# Multi-client federation — operator and client walkthrough
 
-This guide documents the **client side** of the federation plan (F0–F6): fetching the
-client-only specs, generating keys locally, uploading only the public evaluation key,
-encrypting a dataset, and running encrypted inference. The full operator walkthrough
-(model cards → aggregation → compile → gates → promote → multi-client serving) is
-extended in the federation docs; phase F4 covers the client CLI, the SDK batch helpers
-and the `.hepayloads` container.
+This guide is the end-to-end walkthrough of the federation flow (phases F0–F6): **parties
+train locally and export `.modelcard` archives → the coordinator imports and aggregates them
+(optionally with one-shot Gaussian DP) → compiles a draft into a normal FHE bundle → gates and
+promotes it → each client fetches the client-only specs, generates its own key pair, uploads
+only its public evaluation key, encrypts rows, calls `/predict-fhe` and decrypts locally.**
 
-Boundary in one sentence: **the private key and plaintext features never leave the
-client**; only the public evaluation key and serialized ciphertexts cross the wire.
+Boundary in one sentence: **the coordinator's aggregation is plaintext (a trust boundary),
+while encrypted serving is ciphertext-only — the private key and plaintext features never
+leave the client, and nothing is encrypted in a browser.**
 
-## CLI: `hesurrogate-client`
+## End-to-end walkthrough
 
-Installed with the package (`[project.scripts]` in `pyproject.toml`). Every subcommand
-wraps `HEModelClient`; nothing encrypts or decrypts in a browser. Authentication uses
-`HESURROGATE_API_KEY` in the environment or `--api-key-file FILE`; the key is sent only
-as the `X-API-Key` header and is never printed.
+Prerequisites: a task with a target and at least two partitions (`train` for aggregation
+context/data, `calibration` for circuit calibration, and ideally `test` for gates); the API
+running with `uvicorn api.main:create_app --factory --port 8013`; a coordinator API key in
+`HESURROGATE_API_KEY` when auth is enforced (or a session cookie via the Web UI).
+
+### 1. Party: train locally and export a model card
+
+Each party trains on its own plaintext rows and exports a **restricted model card**: a ZIP of
+`modelcard.json` + `arrays.npz` + `manifest.json` (no pickle, no joblib; `np.load` with
+`allow_pickle=False`). Supported families are `linear` (`LogisticRegression`/`LinearRegression`
+coef/intercept), `tree` (`DecisionTree*`/`RandomForest*`) and plain `torch_state`
+(`torch.nn.Sequential`); Brevitas modules are refused.
+
+```python
+from sklearn.linear_model import LogisticRegression
+from hesurrogate.federation import export_model_card, save_model_card
+
+model = LogisticRegression(max_iter=500).fit(X_party, y_party)
+card = export_model_card(
+    model,
+    feature_names=["f0", "f1", "f2", "f3"],   # ordered; every party must match
+    dtypes=["float64"] * 4,                   # every party must match
+    party_id="party-a",
+    preprocessor_sha256=shared_digest,        # optional declaration when a preprocessor exists
+)
+save_model_card("party-a.modelcard", card)
+```
+
+Every party must agree on the ordered feature schema (`feature_names` + `dtypes`) and, when
+using a shared preprocessor, on its SHA-256. The coordinator resolves the preprocessor policy
+(`identity`, `fit` from a coordinator partition, or `supplied` from a registered bundle) and
+checks every card's declaration.
+
+### 2. Coordinator: import cards
+
+Upload each archive with a multipart part named `file`:
+
+```bash
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" \
+  -F "file=@party-a.modelcard" \
+  http://localhost:8013/api/federation/toy/imports
+
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" \
+  -F "file=@party-b.modelcard" \
+  http://localhost:8013/api/federation/toy/imports
+```
+
+The upload validates the archive before storing it and returns metadata including `import_id`,
+`party_id`, `family`, `bytes`, `schema_sha256`, `preprocessor_sha256` and the array
+descriptors. Invalid archives answer **422** with the failing member/field in `detail`; a task
+at `HESURROGATE_MAX_IMPORTS_PER_TASK` (default 32) answers **409**. Each task stores imports
+newest-first; the Web UI Federation page (`/federation`) shows the same table, upload form and
+validation errors without encrypting anything in the browser.
+
+### 3. Coordinator: aggregate (with or without DP)
+
+`POST /api/federation/{task}/aggregate` runs in a spawned child process (Concrete tracing
+needs the main thread) and writes an immutable draft under
+`federation/<task>/aggregations/<aggregation_id>/` containing `federation.json`,
+`aggregated.modelcard` and `preprocessor.joblib`.
+
+```bash
+# Plain mean of linear parties
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" -H "Content-Type: application/json" \
+  -X POST http://localhost:8013/api/federation/toy/aggregate \
+  -d '{
+        "strategy": "mean",
+        "import_ids": ["<import-a>", "<import-b>"],
+        "preprocessor": {"kind": "identity"},
+        "n_bits": 4,
+        "partition": "train"
+      }'
+
+# Sample-weighted average
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" -H "Content-Type: application/json" \
+  -X POST http://localhost:8013/api/federation/toy/aggregate \
+  -d '{
+        "strategy": "sample_weighted",
+        "weights": {"party-a": 1.0, "party-b": 3.0},
+        "preprocessor": {"kind": "identity"},
+        "n_bits": 4
+      }'
+
+# Tree parties: union into one random forest (no DP)
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" -H "Content-Type: application/json" \
+  -X POST http://localhost:8013/api/federation/toy/aggregate \
+  -d '{"strategy": "forest_union", "preprocessor": {"kind": "identity"}, "n_bits": 4}'
+
+# Linear parties with one-shot Gaussian DP on the released parameters
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" -H "Content-Type: application/json" \
+  -X POST http://localhost:8013/api/federation/toy/aggregate \
+  -d '{
+        "strategy": "mean",
+        "preprocessor": {"kind": "identity"},
+        "dp": {"enabled": true, "epsilon": 1.0, "delta": 1e-5, "clip_norm": 1.0},
+        "n_bits": 4
+      }'
+```
+
+- `strategy`: `mean` (average linear/torch_state parameters), `sample_weighted` (weights keyed
+  by `party_id`, normalised to sum to 1), or `forest_union` (union of tree cards).
+- `import_ids` omitted uses every stored import of the task; fewer than two selected imports
+  is **409** (with DP enabled, one party is **422** `X-Reason: dp-single-party`).
+- `preprocessor`: `identity` (parties already emit the model input space), `fit` (fit
+  `StandardScaler`/`MinMaxScaler` once on the coordinator partition named by `partition`), or
+  `supplied` (reuse the `preprocessor.joblib` digest of the registered bundle named by
+  `source_version`). Never upload a joblib file: the policy is coordinator-owned.
+- `partition`: coordinator partition used for tracing and counting rows (default `train`).
+- The response carries `aggregation_id`, `strategy`, ordered `parties` (with `weight` when
+  weighted), `schema_sha256`, `preprocessor_sha256`, `preprocessor_policy`, `dp` (the full DP
+  block or the explicit string `"none"`), `n_bits`, `aggregated_model` and the full
+  `federation` block. Re-aggregating creates a **new** id; an earlier draft is immutable.
+- `GET /api/federation/{task}/aggregations` lists summaries newest-first;
+  `GET .../aggregations/{id}` returns the full `federation.json` document plus `files`.
+
+### 4. Coordinator: compile the draft into a bundle
+
+The draft is compiled by the existing bundle compile route, not a second endpoint:
+
+```bash
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" -H "Content-Type: application/json" \
+  -X POST http://localhost:8013/api/bundles/toy/v1/compile \
+  -d '{
+        "federation_aggregation": "<aggregation_id>",
+        "partition": "train",
+        "calibration_partition": "calibration",
+        "n_verify_samples": 3
+      }'
+# -> 202 {"job_id": "...", "status": "queued", "version": "v1", ...}
+```
+
+Poll `GET /api/bundles/toy/compile/{job_id}` (or the Jobs page / WebSocket stream). The job
+re-runs the normal calibration → compile → verify stage and registers the bundle; the manifest
+carries the aggregation provenance as `configuration.federation` (including the `dp` block or
+`"none"`). An unknown `aggregation_id` is **404** before any job is created. The Web UI
+Federation page exposes the same hand-off: inspect a draft, keep or edit the new version name
+and partitions, click **Compile draft**, and follow the compile status with links to Model
+Bundles and Jobs.
+
+### 5. Coordinator: gates and promotion
+
+```bash
+# Quality gates (five verdicts: bundle_integrity, bit_width, fidelity, predictive, encrypted_sanity)
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" -H "Content-Type: application/json" \
+  -X POST http://localhost:8013/api/gates/toy/v1/evaluate \
+  -d '{"partition": "test", "min_accuracy": 0.7, "require_encrypted_sanity": true}'
+
+# Promote after the gate passes (approvers/required_approvals are optional policy)
+curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" -H "Content-Type: application/json" \
+  -X POST http://localhost:8013/api/registry/toy/v1/promote \
+  -d '{"state": "production", "approvers": ["alice", "bob"], "required_approvals": 2}'
+```
+
+A failed gate is a `200` with `passed: false` and the failing gate named; an architecture
+mismatch refuses promotion (a circuit compiled for another `os`/`arch`/`device` is blocked, not
+warned). Promotion assigns the `production` alias; `/api/models/{task}/production/...` then
+resolves the bundle for clients.
+
+### 6. Each client: fetch specs, keygen, upload key, encrypt, predict, decrypt
 
 ```bash
 # 1. Download and unpack the client-only archive (client.zip, preprocessor.joblib, manifest.json, README.txt).
@@ -42,6 +197,24 @@ hesurrogate-client predict --api http://localhost:8013 --task toy --ref producti
 hesurrogate-client status --specs /tmp/he-client-specs
 ```
 
+Example transcript shape (field names; values host-specific):
+
+```text
+$ hesurrogate-client status --specs /tmp/he-client-specs
+{"task_name": "toy", "model_version": "v1", "n_features": 4, "classes": [0, 1],
+ "schema_sha256": "...", "key_set_id": "...", "has_keys": true}
+$ hesurrogate-client upload-key --api http://localhost:8013 --task toy --ref production \
+    --specs /tmp/he-client-specs --key-uid-out /tmp/key-uid.json
+{"key_uid": "...", "task_name": "toy", "model_version": "v1", "evaluation_key_bytes": 37731224}
+```
+
+(Lines above are wrapped only for width.) `--key-uid` sends a stored key reference; without it
+the CLI sends inline `evaluation_keys` as a multipart part. `--chunk-size` controls rows per
+encrypted request (default `max_rows`); `--proba` is classifier-only and adds one
+`proba_<class>` column per class next to the label. Two independent clients each run `keygen`
+separately, upload their own key, and both can call `/predict-fhe` against the same compiled
+circuit with their own `key_uid`.
+
 | Command | What leaves the machine | Output |
 | :--- | :--- | :--- |
 | `fetch-specs` | a `GET` to `/api/models/{task}/{ref}/client-specs` | unpacked specs directory |
@@ -51,18 +224,89 @@ hesurrogate-client status --specs /tmp/he-client-specs
 | `predict` | serialized ciphertexts (+ `key_uid` or inline evaluation keys) | CSV with `prediction` (and `proba_<class>` with `--proba`) |
 | `status` | nothing (reads manifest/preprocessor only) | JSON health + schema hash |
 
-`--key-uid` sends a stored key reference; without it the CLI sends inline
-`evaluation_keys` as a multipart part. `--chunk-size` controls rows per encrypted
-request (default `max_rows`); `--proba` is classifier-only and adds one
-`proba_<class>` column per class next to the label. `--force` on `keygen` invalidates
-older ciphertexts' decryptability — it is opt-in.
+`--force` on `keygen` invalidates older ciphertexts' decryptability — it is opt-in.
+`fetch-specs` refuses unknown archive members (including traversal names such as `../evil`) and
+missing `client.zip`/`preprocessor.joblib`/`manifest.json`, and it refuses to overwrite a
+non-empty `--out` directory. `upload-key` refuses to run before `keygen` and never reads or
+prints the private key. `predict` refuses `--proba` on regressors before any request is sent.
+The CLI never prints API keys, private keys or feature values; it prints only metadata JSON.
 
-`fetch-specs` refuses unknown archive members (including traversal names such as
-`../evil`) and missing `client.zip`/`preprocessor.joblib`/`manifest.json`, and it refuses
-to overwrite a non-empty `--out` directory. `upload-key` refuses to run before `keygen`
-and never reads or prints the private key. `predict` refuses `--proba` on regressors
-before any request is sent. The CLI never prints API keys, private keys or feature
-values; it prints only metadata JSON.
+## DP parameter guide and guarantees (F3)
+
+| Parameter | Meaning | Rules / defaults |
+| :--- | :--- | :--- |
+| `epsilon` (ε) | privacy-loss budget of the Gaussian mechanism on the released parameters | required when `dp.enabled`; finite and **> 0**; larger ε = weaker privacy |
+| `delta` (δ) | failure probability of the ε-DP guarantee | default `1e-5`; must satisfy `0 < delta < min(0.1, 1 / n_parties)` |
+| `clip_norm` (C) | joint L2 clipping norm applied to each party's flattened parameter vector before averaging | default `1.0`; finite and **> 0** |
+| `seed` | deterministic noise seed for tests/reproducibility; production uses OS entropy | optional int |
+
+Calibration: each party's parameter arrays are flattened in sorted key order and jointly
+clipped to L2 norm `C`; the weighted mean has sensitivity `Δ = 2 C max_i w_i` (uniform
+`2C/n`); noise `N(0, σ²)` is added per coordinate with `σ` calibrated so
+`δ(ε, σ, Δ) ≤ delta`. The response's `dp` block records `mechanism: "gaussian"`,
+`accountant: "analytic-gaussian"`, `sensitivity`, `sigma`, `n_parties`, `max_weight`,
+`clipped_parties`, `seed`, and `check: {delta, achieved_epsilon, delta_le_requested}`. Example
+measured values: ε=1, δ=1e-5, clip=1, two equal parties → sensitivity 1.0, `σ=3.7306`,
+achieved ε=1.0.
+
+**Guarantees.** This protects the **released averaged parameter vector** against inference
+about an individual party's contribution under a **single** release of the aggregation
+output.
+
+**Non-guarantees.** It is **not** per-row local DP, **not** DP-SGD, **not** DP trees, and
+**not** secure aggregation: the coordinator still sees every party's model state in plaintext;
+local training and a party's own model are outside the guarantee; repeated aggregations are
+separate releases with **no composition accounting** in v1; `forest_union` + DP is refused
+(no DP tree mechanism). DP therefore cannot be offered when the threat is the coordinator
+itself — that requires secure aggregation, which is a deliberate non-goal.
+
+## Shared vs independent keys
+
+| Aspect | Independent keys (default) | Shared-key mode |
+| :--- | :--- | :--- |
+| Setup | each client runs `generate_keys()` in its own key directory | deliberately copy one client's key directory (e.g. `specs.client-keys`) to other parties |
+| Trust domain | one per client; a ciphertext can only be decrypted by its key holder | all holders collapse into **one trust domain**; any holder can decrypt any ciphertext it obtains |
+| Private key storage | stays only on that client | present on every holder's machine |
+| Server storage | only each client's public evaluation key (`key_uid` per user/key) | same public evaluation keys; server cannot tell which holder sent a request |
+| Revocation | revoke one `key_uid`; other clients unaffected | rotating the shared key invalidates all holders' ciphertexts at once |
+| Appropriate use | separate parties / clients, the default | only parties that already trust each other (e.g. one operator's two devices) |
+
+`key_set_id` is derived from the circuit and is identical for independent clients — compare
+`evaluation_keys()` **bytes** when checking distinctness, never the directory name.
+
+## Failure modes and refusals
+
+| Status | Where | Meaning / fix |
+| :--- | :--- | :--- |
+| `422` (`invalid-modelcard`) | `POST /api/federation/{task}/imports` | archive failed validation (bad schema, missing/extra member, hash/shape mismatch, pickle refused); `detail` names the field/member |
+| `409` | imports upload | task reached `HESURROGATE_MAX_IMPORTS_PER_TASK`; delete an import or raise the cap |
+| `409` | `.../aggregate` | fewer than two stored imports selected, or a non-DP single party |
+| `422` (`dp-single-party`) | `.../aggregate` | DP-enabled aggregation selected fewer than two parties |
+| `422` | `.../aggregate` | schema mismatch between cards, unsupported family/strategy combination, missing/invalid weights, invalid DP parameters, `forest_union` + DP, or coordinator preprocessor/schema conflict |
+| `404` | imports/aggregations/compile | unknown `import_id`, `aggregation_id`, or `federation_aggregation` handed to compile |
+| `403` | `/predict-fhe`, `GET/DELETE /api/keys/{uid}` | `key_uid` belongs to another (non-admin) user; admins may inspect/evaluate any uid but `/api/keys` still lists only their own |
+| `409` | `/predict-fhe` | `key_uid` is bound to a different model version, or both a `key_uid` and an inline key were supplied |
+| `413` | key upload / uploads | evaluation key exceeds `HESURROGATE_MAX_EVAL_KEY_MB` (512 MiB default), or model card exceeds `HESURROGATE_MAX_MODELCARD_MB` (64 MiB default) |
+| `415` | `/predict-fhe` | JSON body instead of multipart ciphertexts (plaintext JSON remains refused) |
+| `400` | `/predict-fhe` | garbage ciphertext (Concrete cannot deserialize) or malformed multipart |
+| `422` (`unexpected-key-part`) | `POST /api/keys/{task}/{ref}` | multipart upload carried a part other than `evaluation_keys`/`file`/`key`, e.g. `secret_key`; never upload a private key |
+| `422` (`missing-key-part`) | `POST /api/keys/{task}/{ref}` | multipart upload had zero or more than one key part |
+
+The upload/key routes accept only public evaluation keys; the SDK/CLI have no private-key
+upload path. The raw `application/octet-stream` key form stores opaque bytes (it cannot
+validate the key format; Concrete rejects garbage at execution).
+
+## Evaluation-key cache on the server (F5.3)
+
+`HEModelServer` deserializes a client's serialized evaluation keys once and keeps the parsed
+key object in a bounded in-memory LRU keyed by SHA-256 of the serialized bytes. The cap is
+`HESURROGATE_EVAL_KEY_CACHE_MB` MiB (default **256**, `0` disables the cache and restores the
+old per-payload deserialization). Accounting is by serialized-key bytes; a key larger than the
+whole cap is parsed for the request and not retained. The cache is dropped when a bundle is
+replaced (model swap) and is never logged or written to disk; the runtime exposes only metadata
+counters (`entries`, `bytes`, `hits`, `misses`, `skips`, `evictions`, limits). With two
+independent clients on one circuit the server can hold both keys at once (bounded by the cap);
+each key is parsed once per cache lifetime, not once per row.
 
 ## `.hepayloads` container format
 
@@ -140,18 +384,6 @@ two key parts are refused with `422` `missing-key-part`. The raw
 inspect the key format (Concrete rejects garbage at execution instead), so the refusal is a
 workflow guard, not cryptographic validation.
 
-## Evaluation-key cache on the server (F5.3)
-
-`HEModelServer` deserializes a client's serialized evaluation keys once and keeps the parsed
-key object in a bounded in-memory LRU keyed by SHA-256 of the serialized bytes. The cap is
-`HESURROGATE_EVAL_KEY_CACHE_MB` MiB (default **256**, `0` disables the cache and restores
-the old per-payload deserialization). Accounting is by serialized-key bytes; a key larger
-than the whole cap is parsed for the request and not retained. The cache is dropped when a
-bundle is replaced (model swap) and is never logged or written to disk; the runtime exposes
-only metadata counters (`entries`, `bytes`, `hits`, `misses`, `skips`, `evictions`, limits).
-With two independent clients on one circuit the server can hold both keys at once (bounded
-by the cap); each key is parsed once per cache lifetime, not once per row.
-
 ## Security and failure notes
 
 - Never upload a secret key: the API accepts only evaluation keys on `/api/keys`.
@@ -165,7 +397,9 @@ by the cap); each key is parsed once per cache lifetime, not once per row.
   `400` (garbage ciphertext or malformed multipart).
 - The server never receives plaintext features; encrypt with the CLI or SDK on the
   client, never in a browser.
+- The coordinator sees plaintext model cards and aggregation inputs; DP at the aggregation
+  release point is the only privacy mechanism on that side and has the scope stated above.
 
-See {doc}`../federation-design` §F4 for the implementation decisions and measured test
-counts, and {doc}`../api/index` for the module reference
+See {doc}`../federation-design` §F4–§F6 for implementation decisions and measured numbers,
+and {doc}`../api/index` for the module reference
 (`hesurrogate.federation.cli`, `hesurrogate.runtime.client`).

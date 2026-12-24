@@ -10,10 +10,13 @@ models that can be compiled to **Fully Homomorphic Encryption** circuits with Za
 [Concrete](https://github.com/zama-ai/concrete) / [Concrete ML](https://github.com/zama-ai/concrete-ml)
 stack.
 
-> **Status: Phases 0–8 delivered.** The library (search, compilation, bundles, explainability,
-> serving runtime, hybrid runtime), the FastAPI control plane (`api/`), the React/Vite Web UI
-> (`webui/`) and the MCP server are implemented and tested. Two items remain upstream-blocked:
-> `linux/arm64` images and TFHE-rs interoperability. Start with [`docs/index.md`](docs/index.md).
+> **Status: Phases 0–8 and Federation F0–F6 delivered.** The library (search, compilation,
+> bundles, explainability, serving runtime, hybrid runtime), the FastAPI control plane (`api/`),
+> the React/Vite Web UI (`webui/`, including the Federation page), the MCP server and the
+> multi-client federation layer (restricted `.modelcard` import, plaintext aggregation with
+> optional one-shot Gaussian DP, client CLI, evaluation-key caching, benchmark snapshot) are
+> implemented and tested. Two items remain upstream-blocked: `linux/arm64` images and TFHE-rs
+> interoperability. Start with [`docs/index.md`](docs/index.md).
 
 ## Why this is not just "SKSurrogate with a different estimator"
 
@@ -181,9 +184,10 @@ env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs
 | [`docs/phase6b-design.md`](docs/phase6b-design.md) | hybrid multi-segment models, bundles, runtime and key policy |
 | [`docs/phase7-design.md`](docs/phase7-design.md) | Rust export and the TFHE-rs refusal (upstream-blocked) |
 | [`docs/phase8-design.md`](docs/phase8-design.md) | notebooks, benchmark suite, documentation site |
+| [`docs/federation-design.md`](docs/federation-design.md) | federation F0–F6: trust model, `.modelcard` import, aggregation + DP, client CLI, serving measurements, gaps |
 | [`docs/api-design.md`](docs/api-design.md) | control plane + serving plane layers, client flow, measurements, gaps |
 | [`docs/guides/cohort-eda.md`](docs/guides/cohort-eda.md) | multi-dataset cohort EDA: compare, linkage, cohort reports (API + Web UI), method contracts, caveats |
-| [`docs/guides/multi-client.md`](docs/guides/multi-client.md) | client CLI, `.hepayloads` ciphertext container, batch SDK helpers, security notes |
+| [`docs/guides/multi-client.md`](docs/guides/multi-client.md) | end-to-end federation walkthrough: model cards → aggregate/DP → compile → gates → promote → client CLI/keys/inference, failure modes |
 | [`docs/webui-design.md`](docs/webui-design.md) | React/Vite SPA: phases P0.1–P9, page map, cohort-EDA pages, tests, Docker |
 | [`docs/deployment.md`](docs/deployment.md) | operator guide, artifacts, keys, routes, gates, exclusions |
 | [`docs/migration-from-sksurrogate.md`](docs/migration-from-sksurrogate.md) | porting a SKSurrogate task and what cannot migrate |
