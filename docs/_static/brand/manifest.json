@@ -10,17 +10,17 @@
    "bytes": 184484,
    "generator": "make_sheets.py",
    "path": "assets/brand-sheet.html",
-   "sha256": "5b62f40378c51264c13e4992e48d531bf7f272e95037e1f90233b00172ef19ab"
+   "sha256": "7e12d14015c4e1586396f7506a8cfce94cb82252717918a819ac3d4b56844461"
   },
   {
-   "bytes": 207888,
+   "bytes": 207946,
    "generator": "make_sheets.py",
    "path": "assets/brand-sheet.png",
    "pixels": [
     1600,
     1024
    ],
-   "sha256": "9cd44fe7fb170258d9f48d48e086da467af1752f128275c872d2db0608872d38"
+   "sha256": "0c50b7f6e367920b03c7cc6d78de60669d65ad81fcd305ee0081afd6a8fa8867"
   },
   {
    "bytes": 157927,
@@ -91,10 +91,10 @@
    "sha256": "bbcd50bb93bf4ffffb8fd3f9f64206e30692d9b96cf4d398f996fa4bdd611845"
   },
   {
-   "bytes": 9386,
+   "bytes": 9383,
    "generator": "hand-authored",
    "path": "brand.md",
-   "sha256": "80db56169d006e19b9d785b16070c9811c97ff05bb1d3e815d842eba0591d26d"
+   "sha256": "763d193e8e3a0c652aa99ad342e63e7906c199bea29d0f2cff4abf33f3933933"
   },
   {
    "bytes": 10024,
@@ -103,10 +103,10 @@
    "sha256": "af4b2210905bf77b1591ce73a908f1bd508a4e2c48660298d7bb60e0b4ab5793"
   },
   {
-   "bytes": 25120,
+   "bytes": 25133,
    "generator": "hand-authored",
    "path": "make_sheets.py",
-   "sha256": "fdf6a16f0d384381e35fef593d5ae376d64aef74d2ff0b123ac1c1dc446aa2f2"
+   "sha256": "d48a63a482b7410ff61ee014e14d4156d70d54e054d101342456a4427402eb3b"
   },
   {
    "bytes": 5899,
@@ -130,7 +130,7 @@
    "meridian_stroke": 1.4,
    "meridians": 12,
    "r_throat": 4.4,
-   "r_top": 44,
+   "r_top": 44.0,
    "ring_stroke": 2.1,
    "rings": 8,
    "squash": 0.26,
@@ -139,16 +139,16 @@
   },
   "lockup": {
    "cap_height": 100,
-   "gap": 52,
-   "mark_ink_height": 176,
+   "gap": 58.0,
+   "mark_ink_height": 176.0,
    "stroke_boost": 1.3
   },
   "seal": {
    "chamfer": 5.5,
-   "dot_r": 3.5,
-   "h": 34,
+   "dot_r": 3.8,
+   "h": 34.0,
    "stroke": 2.1,
-   "w": 34
+   "w": 34.0
   },
   "viewBox": "0 0 128 128"
  },
@@ -262,5 +262,6 @@
   ]
  },
  "regenerate": "env -u PYTHONPATH /home/mehdi/Code/Atelier/.venv/bin/python make_mark.py",
- "version": "hesurrogate 0.1.0.dev0 brand assets, kit rev 1"
+ "revised": "2026-12-23",
+ "version": "hesurrogate 0.1.0.dev0 brand assets, kit rev 2"
 }
