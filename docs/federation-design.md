@@ -353,6 +353,68 @@ streaming, container round-trip/binding/refusals/byte cap; 1 `fhe_execute` real
 encrypted batch + container round-trip). Fast tier 488 → **500**, Tier-2 16 → **17**,
 total 504 → **517** collected.
 
+## F5 — multi-client serving, key lifecycle and evaluation-key caching
+
+**What landed.** Extended `tests/api/test_multiclient_keys.py` (third-user 403s, admin
+key-ownership behaviour, cross-version 409, multipart secret-key refusal),
+`api/routers/keys.py` (single evaluation-key multipart part only; extra parts →
+422 `unexpected-key-part`, two key parts → 422 `missing-key-part`),
+`hesurrogate/runtime/server/server.py` (bounded LRU of deserialized
+`concrete.fhe.EvaluationKeys`, keyed by SHA-256 of the serialized bytes; lazy
+`deserialize_evaluation_keys`; `HESURROGATE_EVAL_KEY_CACHE_MB` default 256 MiB, 0
+disables; `clear_eval_key_cache` on `RuntimePool` swap; metadata-only cache stats),
+`tests/runtime/test_server_key_cache.py` (6 fast tests), the guide sections in
+`docs/guides/multi-client.md`, and `benchmarks/p9_federation.py` →
+`benchmarks/p9_federation.json` (serving measurements; F6.5 extends the script).
+
+**Decisions.**
+- **Cache is keyed by the serialized-key digest and accounted in serialized bytes**;
+  digests and key bytes are never logged or written, and the public stats dict exposes only
+  entry/byte/hit/miss/skip/eviction counters and limits.
+- **Disabled means unchanged**: `HESURROGATE_EVAL_KEY_CACHE_MB=0` passes serialized bytes to
+  `FHEModelServer.run` exactly like the pre-F5.3 path (verified with a fake parser: zero
+  parse calls, bytes reach the deployment server).
+- **Over-cap keys are parsed per request but not retained** (`skips`), so a single huge key
+  cannot blow the cap or evict useful entries silently.
+- **Model swap drops the old cache**: `RuntimePool.server` calls
+  `clear_eval_key_cache()` on the replaced server before constructing the new one, and the
+  new server starts with empty counters.
+- **Secret-key upload guard is a workflow refusal, not format validation**: multipart key
+  uploads accept exactly one `evaluation_keys`/`file`/`key` part and refuse any other part
+  by name; the raw `application/octet-stream` form remains opaque (Concrete rejects invalid
+  key bytes at execution), and the SDK/CLI expose no private-key upload path.
+- **Admin ownership**: `/api/keys` lists only the caller's own keys even for admins, while
+  an admin may `GET`/`DELETE` any key by uid and may evaluate with another user's
+  `key_uid` (route ownership check bypasses for admins). Non-admin foreign key use is 403.
+
+**Measured (this host, 2026-12-23; `benchmarks/p9_federation.json`).** Circuit:
+depth-3 `DecisionTreeClassifier`, `n_bits=4` (36 PBS), 4 features; two independent clients,
+2 rows each; labels match simulation for both clients.
+
+| Quantity | Value |
+| :--- | ---: |
+| compile / register | 0.4017 s / 0.0301 s |
+| bundle bytes (client.zip / preprocessor / quantized / server.zip) | 4,853 / 946 / 6,837 / 3,261 B |
+| keygen (client-a / client-b) | 0.5189 s / 0.5570 s |
+| serialized evaluation-key bytes (each client) | 37,731,224 B |
+| per-row encrypt, client-a / client-b | 55.8–70.4 ms / 57.8–72.7 ms |
+| per-row HTTP round trip incl. key parse+load (first), then cached (second) | 1,261.8 → 140.9 ms (a); 294.9 → 180.2 ms (b) |
+| per-row decrypt, client-a / client-b | 1.2–1.11 ms / 1.28–1.15 ms |
+| `EvaluationKeys.deserialize` median (3 runs) | 45.6 ms |
+| direct `HEModelServer.run` first (miss, key parse) vs cached (same row) | 351.0 ms vs 225.6 ms (ratio 0.643) |
+| cache stats after that run | 1 entry, 37,731,224 B, limit 268,435,456 B, 1 hit, 1 miss |
+
+The 45.6 ms parse (close to F0's 42.9 ms) is about 20% of a cached 1-row direct run
+(225.6 ms), which is what justified F5.3; the first-vs-cached difference (351.0 → 225.6 ms)
+also includes runtime warm-up, so the parse share is the conservative number to quote.
+
+**Tests.** `tests/runtime/test_server_key_cache.py` (6 fast: disabled path, parse-once/hit
+reuse, LRU eviction under a byte cap, over-cap skip + metadata-only stats, env parsing /
+refusals, pool swap clears cache); `tests/api/test_multiclient_keys.py` fast test extended
+with third-user 403s, admin describe/list behaviour, cross-version 409, multipart
+secret-key/multiple-part 422s (Tier-2 two-client inference unchanged and re-run passing).
+Fast tier 500 → **506**, Tier-2 17, total 517 → **523** collected.
+
 ## Deliberate non-goals
 
 - No training on encrypted data, no DP-SGD, no local DP, no secure aggregation, no threshold or
@@ -364,9 +426,9 @@ total 504 → **517** collected.
 
 ## Honest gaps
 
-- F5–F6 are not implemented yet. Multi-client serving verification, the Federation UI
-  and the benchmark snapshot are specified in the plan and tracked in Vikunja project 45;
-  F0–F4 above are the current boundary.
+- F6 is not implemented yet. The full end-to-end multi-client guide, the Federation UI,
+  benchmark packaging and final docs sync are specified in the plan and tracked in Vikunja
+  project 45; F0–F5 above are the current boundary.
 - The `.hepayloads` container is a transport artifact (there is no server endpoint that
   ingests the archive itself yet); the CLI `predict` command encrypts CSV rows on the fly.
   `fetch-specs` requires an archive member set limited to the four client-specs files.

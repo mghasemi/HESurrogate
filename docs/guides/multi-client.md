@@ -102,11 +102,63 @@ ciphertexts out / decrypted locally):
 - `read_hepayloads(path) -> (meta, payloads)` — structural reader with no client
   needed (same allow-list and integrity checks).
 
+## Roles, authentication and key ownership (F5.1)
+
+- **Serving routes need an authenticated caller, not a task share.** With auth enforced
+  (`HESURROGATE_REQUIRE_AUTH=1` or a shared key configured), `GET /api/models/{task}/{ref}/client-specs`,
+  `POST /api/keys/{task}/{ref}` and `POST /api/inference/{task}/{ref}/predict-fhe` accept any
+  authenticated user/key: a client registers its own evaluation key and uses only its own
+  `key_uid`. Task sharing roles (`viewer` / `editor` / `owner`) gate the **control plane**
+  (datasets, experiments, compile, bundles, registry, federation imports/aggregations), not
+  the serving endpoints.
+- **A key_uid belongs to one user on one (task, resolved version).** Another non-admin user
+  gets **403** on `/predict-fhe`, `GET /api/keys/{uid}` and `DELETE /api/keys/{uid}`; a key
+  bound to a different model version gets **409**; supplying a `key_uid` and an inline
+  evaluation key together is **409**; an unknown uid is **404**; an oversized key **413**.
+- **Admins.** `GET /api/keys` always lists only the caller's own keys (the admin's list does
+  not enumerate other users' keys); an admin can `GET`/`DELETE` any key by `key_uid` and is
+  allowed to evaluate with a `key_uid` owned by another user (the route's ownership check
+  bypasses for admins). Admin status is not required for normal client inference.
+
+## Shared-key mode is an explicit trade-off (F5.2)
+
+Independent keys are the default: each party runs `keygen` and holds its own private key;
+a ciphertext encrypted under one key can only be decrypted by that holder, and the server
+stores only public evaluation keys. **Shared-key mode** means deliberately copying a key
+directory (for example `specs.client-keys`) between parties so several clients encrypt and
+decrypt with the same circuit/private key. That collapses all holders into **one trust
+domain**: any holder can decrypt any ciphertext it obtains, and the server cannot tell which
+holder sent which request. Only copy a key directory when the parties already trust each
+other; never treat shared keys as isolation.
+
+Never upload a secret key. The SDK/CLI have no method that returns the private key for
+upload (`upload-key` sends only `evaluation_keys()`), and the key-upload route accepts a
+single multipart part named `evaluation_keys` (or `file`/`key`): any extra multipart part —
+for example `secret_key` — is refused with **422** and `X-Reason: unexpected-key-part`, and
+two key parts are refused with `422` `missing-key-part`. The raw
+`application/octet-stream` upload form stores opaque public evaluation-key bytes; it cannot
+inspect the key format (Concrete rejects garbage at execution instead), so the refusal is a
+workflow guard, not cryptographic validation.
+
+## Evaluation-key cache on the server (F5.3)
+
+`HEModelServer` deserializes a client's serialized evaluation keys once and keeps the parsed
+key object in a bounded in-memory LRU keyed by SHA-256 of the serialized bytes. The cap is
+`HESURROGATE_EVAL_KEY_CACHE_MB` MiB (default **256**, `0` disables the cache and restores
+the old per-payload deserialization). Accounting is by serialized-key bytes; a key larger
+than the whole cap is parsed for the request and not retained. The cache is dropped when a
+bundle is replaced (model swap) and is never logged or written to disk; the runtime exposes
+only metadata counters (`entries`, `bytes`, `hits`, `misses`, `skips`, `evictions`, limits).
+With two independent clients on one circuit the server can hold both keys at once (bounded
+by the cap); each key is parsed once per cache lifetime, not once per row.
+
 ## Security and failure notes
 
 - Never upload a secret key: the API accepts only evaluation keys on `/api/keys`.
 - Copying a key directory between parties collapses them into one trust domain (any
-  holder can decrypt any ciphertext it obtains); independent keys are the default.
+  holder can decrypt any ciphertext it obtains); independent keys are the default. See
+  shared-key mode above and never upload a secret key (the upload route refuses extra
+  multipart parts such as `secret_key` with 422 `unexpected-key-part`).
 - Common refusals: `403` (key owned by another user), `409` (key bound to a different
   model version, or key_uid + inline key both supplied), `413` (request/key too large),
   `415` (JSON body instead of multipart ciphertexts), `422` (impossible request),

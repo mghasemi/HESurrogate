@@ -46,7 +46,10 @@ enforced at inference, not merely recorded: a key from another version is a 409,
 user's key a 403, and a `key_uid` supplied together with an inline key a 409. Caps exist
 because evaluation keys are large: `HESURROGATE_MAX_EVAL_KEY_MB` (512, enforced while
 streaming), `HESURROGATE_MAX_KEYS_PER_TASK` (8), `HESURROGATE_KEY_TTL_HOURS` (24, `0`
-disables).
+disables). Multipart key uploads accept one `evaluation_keys`/`file`/`key` part only; extra
+parts such as `secret_key` are 422 `unexpected-key-part`. The serving runtime caches
+deserialized evaluation keys in a bounded in-memory LRU (`HESURROGATE_EVAL_KEY_CACHE_MB`,
+default 256 MiB, `0` disables; dropped on model swap, never logged or written).
 
 The **hybrid** runtime (a model with server-side segments) is the other exception — it owns a
 key directory and therefore a key lifecycle: per-instance directory, per-key and total size
@@ -164,8 +167,10 @@ recording identity, task, sizes and SHA-256 digests. It never records a password
 a request payload.
 
 Effort limits are configuration, not code: `HESURROGATE_MAX_UPLOAD_MB` for datasets,
-`HESURROGATE_MAX_EVAL_KEY_MB` for evaluation keys, `HESURROGATE_JOB_TIMEOUT_S` for compile and
-search jobs, and `HESURROGATE_RATE_LIMIT_*` for the per-client request budget.
+`HESURROGATE_MAX_EVAL_KEY_MB` for evaluation keys, `HESURROGATE_EVAL_KEY_CACHE_MB` for the
+server's deserialized-key LRU (256 MiB default, `0` disables),
+`HESURROGATE_JOB_TIMEOUT_S` for compile and search jobs, and `HESURROGATE_RATE_LIMIT_*`
+for the per-client request budget.
 
 ## Gates a bundle must pass before it is served
 

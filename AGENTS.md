@@ -81,9 +81,9 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-23, measured on the dev host): **500** fast-tier tests
+Current suite size (2026-12-23, measured on the dev host): **506** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute"`), **17** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **517** collected; plus **76** Vitest tests (12 files) in `webui/`.
+(`fhe_compile`/`fhe_execute`), **523** collected; plus **76** Vitest tests (12 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -490,7 +490,7 @@ the Docs.
   snapshot `benchmarks/api_cohort.json` (`benchmarks/api_cohort.py`). Known limits:
   same-task cohorts only (cross-task refs deferred), joint pairwise p-values uncorrected,
   two-column composite keys only, no fuzzy/probabilistic linkage, PDF needs LuaLaTeX.
-- **Federation plan (Vikunja project 45) — F0–F4 complete; F5–F6 open.**
+- **Federation plan (Vikunja project 45) — F0–F5 complete; F6 open.**
   `hesurrogate_federation_implementation_plan.md` (repo root, git-ignored) specifies the
   multi-client ecosystem: restricted `.modelcard` import (JSON + `.npz`, no pickle),
   plaintext aggregation (`mean`/`forest_union`), opt-in one-shot Gaussian DP on released
@@ -544,6 +544,18 @@ the Docs.
   `docs/guides/multi-client.md` + Inference snippet. Tests: `tests/federation/test_cli.py`
   (7 fast), `tests/runtime/test_client.py` (+5 fast with a stub CPU client, +1
   `fhe_execute` real batch/container round-trip). Fast 488 → 500, Tier-2 16 → 17.
+  **F5** extended `tests/api/test_multiclient_keys.py` (third-user 403, admin
+  key-ownership, cross-version 409, multipart `secret_key`/multi-part 422), added the
+  single-evaluation-key-part guard in `api/routers/keys.py`, an in-memory LRU of
+  deserialized `EvaluationKeys` in `hesurrogate/runtime/server/server.py`
+  (`HESURROGATE_EVAL_KEY_CACHE_MB` default 256 MiB, 0 disables; keyed by SHA-256; byte
+  cap with eviction/over-cap skip; cleared on RuntimePool model swap; metadata-only stats;
+  never logged/written), 6 fast tests in `tests/runtime/test_server_key_cache.py`, guide
+  sections (roles/ownership, shared-key trade-off, key cache), and
+  `benchmarks/p9_federation.py` → `benchmarks/p9_federation.json` (two independent clients,
+  depth-3 tree 36 PBS: keygen ~0.52/0.56 s, 37,731,224 B eval key each, encrypt 56–73 ms,
+  decrypt ~1.1–1.3 ms/row, HTTP first 1,262→141 ms after cache, cached direct run
+  351→225.6 ms, parse 45.6 ms). Fast 500 → 506, Tier-2 17.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
