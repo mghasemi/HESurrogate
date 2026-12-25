@@ -21,16 +21,13 @@ The root cause is a **TFHE-rs version skew**, not a bug in the caller:
 ``concrete-python`` 2.10.0 and 2.11.0 both bundle ``tfhe 0.10.0`` (the Rust crate), while
 ``concrete-ml-extensions`` — the only source of TFHE-rs keys and radix ciphertexts for the
 Python layer — is built against a later TFHE-rs git revision (``1ec21a5`` in 0.1.9,
-``ec7831`` in 0.2.0). Every combination was measured:
+``ec7831`` in 0.2.0). Every combination measured:
 
-==========================  ==========================  ========================================
-``concrete-python``         ``concrete-ml-extensions``  measured result
-==========================  ==========================  ========================================
-2.10.0                      0.1.9 (the concrete-ml pin) execute returns wrong labels
-2.11.0                      0.1.9                       execute returns wrong labels
-2.11.0                      0.2.0                       aborts: ``UnexpectedEof`` in concrete-cpu
-2.10.0                      0.2.0                       same ``size limit`` abort as the probe
-==========================  ==========================  ========================================
+* ``concrete-python`` 2.10.0 + ``concrete-ml-extensions`` 0.1.9 (the concrete-ml pin):
+  execute returns wrong, nondeterministic labels;
+* ``concrete-python`` 2.11.0 + 0.1.9: execute returns wrong labels;
+* ``concrete-python`` 2.11.0 + 0.2.0: aborts with ``UnexpectedEof`` in concrete-cpu;
+* ``concrete-python`` 2.10.0 + 0.2.0: the same ``the size limit`` abort as the probe.
 
 Concrete's Rust-integration manual documents a *different*, Rust-side TFHE-rs route for
 v2.11+ (a ``tfhers.TFHERSIntegerType`` with a real TFHE-rs v0.10 parameter set plus the
