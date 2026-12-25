@@ -253,9 +253,9 @@ class HEModelBundle:
             path: Destination directory (``<name>.hebundle``).
             overwrite: Replace an existing destination. The write itself is atomic; the
                 decision to replace is the caller's.
-            rust_export: Also generate a Rust crate scaffold under ``rust/`` (plan §7.1),
-                with per-file SHA-256s recorded in the manifest. ``server.zip`` is already
-                an MLIR export — see :mod:`hesurrogate.bundle.rust_export`.
+            rust_export: Also generate a Rust crate under ``rust/`` (plan §7.1), with
+                per-file SHA-256s recorded in the manifest. ``server.zip`` is already an
+                MLIR export — see :mod:`hesurrogate.bundle.rust_export`.
 
         Raises:
             HEBundleState: when the pipeline is not fitted/compiled, is compiled for the
@@ -381,10 +381,11 @@ class HEModelBundle:
         if rust_export is not None:
             fhe["rust_export"] = rust_export
             gaps.append(
-                "the Rust crate under rust/ is a scaffold: concrete-macro re-compiles "
-                "server.zip at build time, and this generator host had no Rust toolchain "
-                "and no crates.io access, so the crate is unbuilt and macro identifier "
-                "names are unverified (beta API)."
+                "the Rust crate under rust/ is not built by the generator: concrete-macro "
+                "re-compiles server.zip at build time, and `cargo build` needs nightly "
+                "Rust (or RUSTC_BOOTSTRAP=1), OpenSSL headers and crates.io access — see "
+                "rust/README.md; the crate's server.zip copy normalises "
+                "composition_rules.json null -> [] (recorded in known_adaptations)."
             )
         if self.stage is not None and self.stage.verification is None:
             gaps.append(

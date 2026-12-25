@@ -24,8 +24,11 @@ from hesurrogate.bundle.he_bundle import (
 )
 from hesurrogate.bundle.rust_export import (
     CONCRETE_RUST_CRATE_VERSION,
+    CONCRETE_RUST_CXX_VERSION,
     MLIR_EXPORT_FILES,
     RustExportError,
+    _main_rs,
+    _rust_tensor_type,
     export_rust_crate,
     mlir_export_summary,
     verify_rust_export,
@@ -90,33 +93,138 @@ def test_native_server_zip_is_refused(tmp_path):
 def test_generated_crate_is_complete(rust_bundle, tmp_path):
     record = export_rust_crate(rust_bundle, tmp_path / "crate", crate_name="toy_server")
     crate = tmp_path / "crate"
-    for name in ("Cargo.toml", "src/main.rs", "README.md", "server.zip", "rust_export.json"):
+    for name in (
+        "Cargo.toml",
+        "build.rs",
+        "src/main.rs",
+        "README.md",
+        "server.zip",
+        "rust_export.json",
+    ):
         assert (crate / name).is_file(), name
 
     cargo = (crate / "Cargo.toml").read_text()
     assert f'concrete = "={CONCRETE_RUST_CRATE_VERSION}"' in cargo
     assert f'concrete-macro = "={CONCRETE_RUST_CRATE_VERSION}"' in cargo
+    assert f'cxx = "={CONCRETE_RUST_CXX_VERSION}"' in cargo
+    assert 'build = "build.rs"' in cargo
+
+    build_rs = (crate / "build.rs").read_text()
+    assert "DEP_CONCRETE_BUILD_DIR" in build_rs
+    assert "cargo:rustc-link-lib=dylib=omp" in build_rs
 
     main = (crate / "src/main.rs").read_text()
-    assert 'from_concrete_python_export_zip!("server.zip");' in main
+    assert 'concrete_macro::from_concrete_python_export_zip!("server.zip");' in main
     assert "use concrete::common::Tensor;" in main
     assert "precompile::new_keyset(" in main
+    assert "keyset.get_client()" in main and "keyset.get_server()" in main
+    # concrete-macro types the generated Tensor<T> from rawInfo.integerPrecision/isSigned.
+    assert "Tensor::new(vec![0u64; " in main
+    assert "precompile::client::" in main and "precompile::server::" in main
+    assert ".prepare_inputs(" in main and ".invoke(&server_keyset, " in main
+    assert ".process_outputs(" in main
+    assert "dims {:?} values {:?}" in main
 
     readme = (crate / "README.md").read_text()
-    assert "has not been compiled by HESurrogate" in readme
+    assert "Nightly Rust" in readme
+    assert "composition_rules.json" in readme
+    assert "has not been compiled by HESurrogate" not in readme
     assert record["mlir_sha256"] in readme
 
     assert record["export"] == "mlir"
+    assert record["cxx_version"] == CONCRETE_RUST_CXX_VERSION
     assert record["compiled_by_hesurrogate"] is False
     assert record["functions"], "the record must name the artifact's functions"
     assert set(record["files"]) == {
         "Cargo.toml",
         "README.md",
+        "build.rs",
         "src/main.rs",
         "server.zip",
         "rust_export.json",
     }
     assert verify_rust_export(crate)["verified"] is True
+
+
+def test_crate_copy_normalises_composition_rules_without_touching_the_bundle(
+    rust_bundle, tmp_path
+):
+    """concrete-macro deserialises composition_rules.json as a list and panics on null."""
+    with zipfile.ZipFile(rust_bundle / "server.zip") as zf:
+        assert zf.read("composition_rules.json").strip() == b"null"
+    record = export_rust_crate(rust_bundle, tmp_path / "crate", crate_name="toy")
+    with zipfile.ZipFile(tmp_path / "crate" / "server.zip") as zf:
+        assert zf.read("composition_rules.json").strip() == b"[]"
+        # every other member is byte-identical to the bundle's artifact
+        with zipfile.ZipFile(rust_bundle / "server.zip") as original:
+            assert sorted(zf.namelist()) == sorted(original.namelist())
+            for name in original.namelist():
+                if name != "composition_rules.json":
+                    assert zf.read(name) == original.read(name)
+    assert record["source_server_zip_sha256"] != record["server_zip_sha256"]
+    assert record["known_adaptations"] == [
+        {
+            "file": "composition_rules.json",
+            "change": "null -> []",
+            "reason": record["known_adaptations"][0]["reason"],
+        }
+    ]
+    assert "null -> []" in (tmp_path / "crate" / "README.md").read_text()
+
+
+def test_main_rs_uses_bare_values_for_single_ports_and_tuples_for_many():
+    single = _main_rs(
+        {
+            "functions": [
+                {
+                    "name": "one",
+                    "inputs": [
+                        {"shape": [1, 2], "integer_precision": 64, "signed": False},
+                    ],
+                    "outputs": [
+                        {"shape": [1, 3, 1], "integer_precision": 64, "signed": False},
+                    ],
+                }
+            ]
+        }
+    )
+    assert "let encrypted_input_0 = client_0.prepare_inputs(input_0_0);" in single
+    assert "let encrypted_output_0 = server_0.invoke(&server_keyset, encrypted_input_0);" in single
+    assert "let result_0 = client_0.process_outputs(encrypted_output_0);" in single
+    assert "vec![0u64; 2]" in single
+    assert "result_0.0" not in single
+
+    several = _main_rs(
+        {
+            "functions": [
+                {
+                    "name": "two",
+                    "inputs": [
+                        {"shape": [1, 2], "integer_precision": 8, "signed": True},
+                        {"shape": [1, 3], "integer_precision": 32, "signed": False},
+                    ],
+                    "outputs": [
+                        {"shape": [1], "integer_precision": 16, "signed": True},
+                        {"shape": [1], "integer_precision": 64, "signed": True},
+                    ],
+                }
+            ]
+        }
+    )
+    assert "let (encrypted_input_0_0, encrypted_input_0_1)" in several
+    assert "server_0.invoke(&server_keyset, encrypted_input_0_0, encrypted_input_0_1)" in several
+    assert "let (encrypted_output_0_0, encrypted_output_0_1)" in several
+    assert "client_0.process_outputs(encrypted_output_0_0, encrypted_output_0_1)" in several
+    assert "vec![0i8; 2]" in several and "vec![0u32; 3]" in several
+    assert "two[0]" in several and "two[1]" in several
+
+
+def test_rust_tensor_type_refuses_a_precision_concrete_macro_cannot_generate():
+    assert _rust_tensor_type(
+        {"integer_precision": 16, "signed": False}, "f", "input", 0
+    ) == "u16"
+    with pytest.raises(RustExportError, match="integerPrecision=12"):
+        _rust_tensor_type({"integer_precision": 12, "signed": False}, "f", "input", 0)
 
 
 def test_generation_is_deterministic(rust_bundle, tmp_path):
@@ -152,7 +260,7 @@ def test_manifest_records_the_rust_export_and_its_gap(rust_bundle):
     assert block["crate_name"] == "toy-tree"
     assert block["crate_name"].count("-") == 1  # hyphens are legal in a Cargo package name
     assert block["compiled_by_hesurrogate"] is False
-    assert block["known_gaps"] and "never built" in block["known_gaps"][0]
+    assert block["known_gaps"] and "does not build" in block["known_gaps"][0]
     assert any("Rust crate" in gap for gap in payload["known_gaps"])
     # The bundle's own verifier checks the crate, not just the four top-level artifacts.
     verdict = verify_he_bundle(rust_bundle)
