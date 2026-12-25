@@ -5,23 +5,37 @@ inputs and outputs are TFHE-rs radix ciphertexts that an external Rust program c
 Concrete ML 1.9.0 does expose the flag (``DecisionTreeClassifier`` / ``RandomForestClassifier``
 / ``XGBClassifier`` at ``n_bits=8``), and ``concrete.fhe.tfhers`` exists in
 ``concrete-python`` 2.10.0 — but the **execution** half of that path is measurably broken on
-this pin:
+this pin, and stays broken under ``concrete-python`` 2.11.0 (measured 2026-12-25):
 
 * ``predict(fhe="simulate")`` raises ``ValueError: Simulation with TFHE-rs ciphertext
   inputs/outputs is not yet implemented`` — so nothing Phase 2–5 built (surrogate scoring,
   explainability, fidelity) can be computed for such a circuit;
-* ``predict(fhe="execute")`` runs and returns **wrong labels** (measured 3 of 5 disagreeing
-  with the plaintext model on a separable toy set);
+* ``predict(fhe="execute")`` runs and returns **wrong, nondeterministic labels** (measured
+  3 of 5 disagreeing with the plaintext model on a separable toy set; repeated runs of the
+  same rows disagree with each other);
 * ``tfhers.bridge.import_value(<radix ciphertext>)`` aborts the interpreter (panic
-  ``the size limit has been reached`` from concrete-cpu's C API), and
-  ``FHEModelClient.get_serialized_evaluation_keys(include_tfhers_key=True)`` sometimes
-  aborts too (``malloc(): corrupted top size``).
+  ``the size limit has been reached`` from concrete-cpu's C API) for a one-element input;
+  a batched import succeeds but produces the wrong-label result above.
 
-The root cause is a parameter disagreement, not a bug in the caller: the compiled circuit's
-input LWE dimension is 2048 (poly 1024), while ``concrete_ml_extensions.get_crypto_params_radix()``
-— the only source of TFHE-rs parameters available to the Python layer — describes a
-834-dimension / poly-2048 / ``pbs_base_log=23`` keyset. A ciphertext produced with the latter
-cannot fit the buffer the former allocates. Concrete's own manual scopes this feature to
+The root cause is a **TFHE-rs version skew**, not a bug in the caller:
+``concrete-python`` 2.10.0 and 2.11.0 both bundle ``tfhe 0.10.0`` (the Rust crate), while
+``concrete-ml-extensions`` — the only source of TFHE-rs keys and radix ciphertexts for the
+Python layer — is built against a later TFHE-rs git revision (``1ec21a5`` in 0.1.9,
+``ec7831`` in 0.2.0). Every combination was measured:
+
+==========================  ==========================  ========================================
+``concrete-python``         ``concrete-ml-extensions``  measured result
+==========================  ==========================  ========================================
+2.10.0                      0.1.9 (the concrete-ml pin) execute returns wrong labels
+2.11.0                      0.1.9                       execute returns wrong labels
+2.11.0                      0.2.0                       aborts: ``UnexpectedEof`` in concrete-cpu
+2.10.0                      0.2.0                       same ``size limit`` abort as the probe
+==========================  ==========================  ========================================
+
+Concrete's Rust-integration manual documents a *different*, Rust-side TFHE-rs route for
+v2.11+ (a ``tfhers.TFHERSIntegerType`` with a real TFHE-rs v0.10 parameter set plus the
+Rust ``tfhe`` 0.10 crate), which does not use ``concrete-ml-extensions``; it is not
+integrated here. Concrete's own manual also scopes the Python TFHE-rs ciphertext feature to
 **Concrete v2.11+**, which is newer than the pin this project is required to keep.
 
 This module therefore ships the *structure* (which estimators can carry the format, what the
@@ -161,12 +175,15 @@ def tfhe_rs_status(estimator: Any) -> dict[str, Any]:
         reason = "; ".join(structural_problems)
     elif stack_blocked:
         reason = (
-            f"concrete-python {concrete_version} carries the tfhe-rs types but not the "
-            "execution half: importing a radix ciphertext panics in concrete-cpu "
-            "('the size limit has been reached') because the compiled circuit's input LWE "
-            "dimension and the radix keyset parameters disagree, predict(fhe='execute') "
-            "returns wrong labels, and simulate() is unimplemented. Concrete's manual scopes "
-            f"this feature to v{TFHERS_MIN_CONCRETE_VERSION}+."
+            f"concrete-python {concrete_version} carries the tfhe-rs types but not a "
+            "working execution half: executing a radix circuit returns wrong, "
+            "nondeterministic labels and importing a one-element radix ciphertext panics "
+            "in concrete-cpu ('the size limit has been reached') because concrete-python "
+            "bundles tfhe 0.10.0 while concrete-ml-extensions is built against a newer "
+            "TFHE-rs revision (measured on 2.10.0 and 2.11.0 with extensions 0.1.9 and "
+            "0.2.0). Concrete's manual scopes this feature to "
+            f"v{TFHERS_MIN_CONCRETE_VERSION}+; the Rust-side TFHE-rs route documented for "
+            "2.11 is not integrated here."
         )
     else:
         reason = "structurally supported and the installed concrete-python is new enough."
