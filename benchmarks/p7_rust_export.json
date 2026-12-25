@@ -1,0 +1,199 @@
+{
+  "build": {
+    "binary_bytes": 8557976,
+    "cargo_build_s": 19.429,
+    "driver_build_s": 0.222,
+    "profile": "debug"
+  },
+  "bundle": {
+    "crate_server_zip_sha256": "bcde80f13b7295ead31c186caa5d3b2f65c43a76cf819bbb8ae7449747085310",
+    "functions": [
+      {
+        "inputs": [
+          {
+            "integer_precision": 64,
+            "integer_width": 6,
+            "shape": [
+              1,
+              4
+            ],
+            "signed": false
+          }
+        ],
+        "name": "_lambda__proxy",
+        "outputs": [
+          {
+            "integer_precision": 64,
+            "integer_width": 4,
+            "shape": [
+              1,
+              2,
+              1
+            ],
+            "signed": false
+          }
+        ]
+      }
+    ],
+    "integer_width": 6,
+    "mlir_sha256": "04a53420e03f94738360ff02e7b6a58d0245bce4f108ae837c8536627a80165b",
+    "rust_files": [
+      "Cargo.toml",
+      "README.md",
+      "build.rs",
+      "rust_export.json",
+      "server.zip",
+      "src"
+    ],
+    "server_zip_sha256": "d424e36085232f473f5172f851f3013a310525a7e0391862e3d3fb9339c4d886"
+  },
+  "classes_covered": [
+    0,
+    1
+  ],
+  "distinct_outputs": [
+    [
+      0,
+      15
+    ],
+    [
+      15,
+      0
+    ]
+  ],
+  "generated_main": {
+    "agrees": true,
+    "dims": [
+      1,
+      2,
+      1
+    ],
+    "python_simulate_zero": [
+      15,
+      0
+    ],
+    "run_s": 1.041,
+    "zero_values": [
+      15,
+      0
+    ]
+  },
+  "host": {
+    "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+    "numpy": "1.26.4",
+    "openssl_dir": "/home/mehdi/miniconda3",
+    "python": "3.11.15",
+    "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "rustc_bootstrap": "1",
+    "seed": 0
+  },
+  "rows": [
+    {
+      "agrees": true,
+      "clear_label": 0,
+      "python_simulate": [
+        15,
+        0
+      ],
+      "quantized_input": [
+        5,
+        4,
+        5,
+        3
+      ],
+      "row": 0,
+      "run_s": 1.193,
+      "rust": [
+        15,
+        0
+      ],
+      "source_index": 0
+    },
+    {
+      "agrees": true,
+      "clear_label": 0,
+      "python_simulate": [
+        15,
+        0
+      ],
+      "quantized_input": [
+        4,
+        5,
+        7,
+        5
+      ],
+      "row": 1,
+      "run_s": 1.158,
+      "rust": [
+        15,
+        0
+      ],
+      "source_index": 1
+    },
+    {
+      "agrees": true,
+      "clear_label": 0,
+      "python_simulate": [
+        15,
+        0
+      ],
+      "quantized_input": [
+        3,
+        2,
+        2,
+        3
+      ],
+      "row": 2,
+      "run_s": 1.2,
+      "rust": [
+        15,
+        0
+      ],
+      "source_index": 2
+    },
+    {
+      "agrees": true,
+      "clear_label": 1,
+      "python_simulate": [
+        0,
+        15
+      ],
+      "quantized_input": [
+        13,
+        13,
+        12,
+        6
+      ],
+      "row": 3,
+      "run_s": 1.255,
+      "rust": [
+        0,
+        15
+      ],
+      "source_index": 30
+    },
+    {
+      "agrees": true,
+      "clear_label": 1,
+      "python_simulate": [
+        0,
+        15
+      ],
+      "quantized_input": [
+        11,
+        9,
+        8,
+        9
+      ],
+      "row": 4,
+      "run_s": 1.191,
+      "rust": [
+        0,
+        15
+      ],
+      "source_index": 31
+    }
+  ],
+  "rows_agree": 5,
+  "rows_total": 5
+}

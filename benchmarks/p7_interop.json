@@ -6,7 +6,7 @@
   },
   "rust_export": {
     "bundle_bytes": {
-      "client.zip": 7255,
+      "client.zip": 7253,
       "preprocessor.joblib": 1044,
       "quantized_model.joblib": 8390,
       "server.zip": 3303
@@ -18,22 +18,26 @@
       {
         "inputs": [
           {
+            "integer_precision": 64,
             "integer_width": 6,
             "shape": [
               1,
               8
-            ]
+            ],
+            "signed": false
           }
         ],
         "name": "_lambda__proxy",
         "outputs": [
           {
+            "integer_precision": 64,
             "integer_width": 4,
             "shape": [
               1,
               3,
               1
-            ]
+            ],
+            "signed": false
           }
         ]
       }
@@ -43,13 +47,14 @@
     "mlir_sha256": "d894619d681b43a8c25c499236fd9cad2fcbfd4a882304a37d0b83c3dea8f1ec",
     "portable": true,
     "rust_files": {
-      "Cargo.toml": 366,
-      "README.md": 1851,
-      "rust_export.json": 1056,
-      "server.zip": 3303,
-      "src/main.rs": 1680
+      "Cargo.toml": 705,
+      "README.md": 3158,
+      "build.rs": 927,
+      "rust_export.json": 1721,
+      "server.zip": 3301,
+      "src/main.rs": 1648
     },
-    "save_with_crate_s": 0.0284,
+    "save_with_crate_s": 0.0289,
     "server_zip_inventory": {
       "circuit.mlir": 5020,
       "client.specs.json": 3525,
@@ -59,7 +64,7 @@
       "versions.json": 74
     },
     "tfhers": false,
-    "verify_s": 0.0002
+    "verify_s": 0.0004
   },
   "tfhers": {
     "concrete": {
@@ -71,7 +76,7 @@
         1,
         0
       ],
-      "compile_s": 0.4659,
+      "compile_s": 0.4639,
       "pbs": 78,
       "size_of_inputs": 192,
       "size_of_outputs": 49176
@@ -80,7 +85,7 @@
       "import_attempted": true,
       "panicked": true,
       "returncode": -6,
-      "seconds": 3.082,
+      "seconds": 3.089,
       "tail": "PLEASE submit a bug report to https://github.com/llvm/llvm-project/issues/ and include the crash backtrace."
     },
     "tfhe_rs": {
@@ -92,16 +97,16 @@
         1,
         0
       ],
-      "compile_s": 1.3325,
+      "compile_s": 1.3248,
       "concrete_python": "2.10.0",
-      "execute_5rows_s": 6.685,
+      "execute_5rows_s": 6.759,
       "execute_agrees_with_clear": false,
       "execute_head": [
         1,
+        2,
         1,
-        2,
-        2,
-        0
+        1,
+        2
       ],
       "pbs": 137,
       "simulate": "ValueError: Simulation with TFHE-rs ciphertext inputs/outputs is not yet implemented",
