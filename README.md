@@ -118,7 +118,7 @@ Design choices that are deliberate, not incidental:
 | **Explainability** | simulation-backed permutation importance, PDP/ALE, Sobol/Morris/δ sensitivity, conformal intervals, float-vs-simulated fidelity reports | [`docs/guides/explainability.md`](docs/guides/explainability.md) |
 | **Federation** | restricted `.modelcard` import, plaintext aggregation + opt-in one-shot Gaussian DP, client CLI, `.hepayloads`, evaluation-key caching | [`docs/guides/multi-client.md`](docs/guides/multi-client.md) |
 | **Control plane + Web UI** | FastAPI control plane (datasets/EDA, search jobs, compile, gates, registry, keys, inference, projects), React/Vite SPA, cohort EDA pages | [`docs/api-design.md`](docs/api-design.md) · [`docs/webui-design.md`](docs/webui-design.md) |
-| **Interoperability** | Rust crate export and the TFHE-rs radix-format gate (compiled, but blocked upstream) | [`docs/guides/interoperability.md`](docs/guides/interoperability.md) |
+| **Interoperability** | Rust crate export (built + executed against simulation) and the TFHE-rs radix-format gate (compiles; execution blocked upstream) | [`docs/guides/interoperability.md`](docs/guides/interoperability.md) |
 
 ### Running code (important on this machine)
 
@@ -285,8 +285,8 @@ docker/          Dockerfile (runtime + dev targets), compose, architecture notes
 Tier-2 tests are opt-in by marker: `pytest -m "not fhe_compile and not fhe_execute"` runs Tier 1.
 
 ```bash
-env -u PYTHONPATH ./.venv/bin/python -m pytest -q                                    # Tier 1 (506 tests)
-env -u PYTHONPATH ./.venv/bin/python -m pytest -m "fhe_compile or fhe_execute"       # Tier 2 (17 tests)
+env -u PYTHONPATH ./.venv/bin/python -m pytest -q                                    # Tier 1 (509 tests)
+env -u PYTHONPATH ./.venv/bin/python -m pytest -m "fhe_compile or fhe_execute"       # Tier 2 (18 tests)
 ```
 
 ## Local-only reference material

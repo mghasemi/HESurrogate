@@ -81,9 +81,9 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-23, measured on the dev host): **506** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute"`), **17** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **523** collected; plus **86** Vitest tests (14 files) in `webui/`.
+Current suite size (2026-12-25, measured on the dev host): **509** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute"`), **18** Tier-2 tests
+(`fhe_compile`/`fhe_execute`), **527** collected; plus **86** Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -248,26 +248,40 @@ the Docs.
   Encrypted gate: `tests/hybrid/test_hybrid_encrypted.py` runs two keygens over a real
   socket and matches encrypted argmax to the simulated decision. Design + numbers:
   `docs/guides/hybrid-models.md` §7–§9, `benchmarks/p6b_hybrid_serving.json`.
-- **P7.1 — complete; P7.2 — blocked upstream (entry condition on the tracker).**
-  `bundle/rust_export.py`: `mlir_export_summary` (proves a `server.zip` is an MLIR export —
-  concrete-ml's `FHEModelDev.save()` already defaults to `via_mlir=True`, so every bundle
-  ever written is Rust-importable — and lifts function names, abstract input/output shapes and
-  encodings from `client.specs.json`), `export_rust_crate` (deterministic `Cargo.toml` pinned
-  to `concrete`/`concrete-macro` = 2.10.1-rc1, `src/main.rs` with
-  `from_concrete_python_export_zip!`, `README.md`, `rust_export.json`) and
-  `verify_rust_export`. `HEModelBundle.save(..., rust_export=True)` writes `<bundle>/rust/`,
-  records per-file SHA-256 in `configuration.fhe.rust_export` and adds the "never built here"
-  gap; `verify_he_bundle` checks the crate too. `adapters/tfhers.py` owns the radix-format
-  gate: structural contract (8-bit `DecisionTree`/`RandomForest`/`XGBClassifier`), a
+- **P7.1 — complete and measured (crate built + run); P7.2 — blocked upstream (entry condition
+  on the tracker).** `bundle/rust_export.py`: `mlir_export_summary` (proves a `server.zip` is
+  an MLIR export — concrete-ml's `FHEModelDev.save()` already defaults to `via_mlir=True`, so
+  every bundle ever written is Rust-importable — and lifts function names, abstract
+  input/output shapes, encodings and `rawInfo` integer type from `client.specs.json`),
+  `export_rust_crate` (deterministic `Cargo.toml` pinned to `concrete`/`concrete-macro` =
+  2.10.1-rc1 and `cxx` = 1.0.156, `build.rs` linking `-lomp` + rpath from
+  `DEP_CONCRETE_BUILD_DIR`, `src/main.rs` with the real macro API and per-function arity,
+  `README.md`, `rust_export.json`, crate-local `server.zip` with `composition_rules.json`
+  `null` → `[]`) and `verify_rust_export`. `HEModelBundle.save(..., rust_export=True)` writes
+  `<bundle>/rust/`, records per-file SHA-256 in `configuration.fhe.rust_export` and a gap;
+  `verify_he_bundle` checks the crate too. `adapters/tfhers.py` owns the radix-format gate:
+  structural contract (8-bit `DecisionTree`/`RandomForest`/`XGBClassifier`), a
   version-expressed stack refusal (`TFHERS_MIN_CONCRETE_VERSION = 2.11`), and
   `SplitFHEPipeline.compile(..., allow_unmeasured_tfhe_rs=True)` as the only way past it.
-  Measured: TFHE-rs compilation works (PBS 78 → 137, `size_of_inputs` 192 → 768 B) but
-  `predict(fhe="simulate")` raises, `predict(fhe="execute")` returns **wrong labels**, and
-  `tfhers.bridge.import_value` panics (`the size limit has been reached`, exit 134) because
-  the compiled circuit's input LWE dimension is 2048 while the radix keyset says 834/poly
-  2048. Bundle save refuses a radix circuit. Design + numbers: `docs/guides/interoperability.md`.
-  **The Rust crate is generated but never compiled**: no Rust toolchain on the host and
-  `crates.io` 403 — the manifest and the crate README both say so.
+  **Measured 2026-12-25 (Rust crate):** a scratch Rust toolchain (stable 1.101.0 +
+  `RUSTC_BOOTSTRAP=1`, scratch `CARGO_HOME`/`RUSTUP_HOME`, `OPENSSL_DIR=/home/mehdi/miniconda3`)
+  builds a generated 4-bit tree crate in 19.4 s (debug; binary 8.56 MB) and runs the
+  generated `main` in 1.0 s; the all-zero input and 5 quantized rows covering both classes
+  match `fhe_circuit.simulate` 5/5. Needs nightly/`RUSTC_BOOTSTRAP=1` (`concrete` uses
+  `#![feature(file_lock)]`), OpenSSL headers, crates.io + GitHub release access, the cxx
+  pin, the `build.rs` OpenMP link, and the `composition_rules.json` normalisation.
+  `benchmarks/p7_rust_export.py` → `benchmarks/p7_rust_export.json`; Tier-2 test
+  `tests/bundle/test_rust_export_build.py` (skips without cargo).
+  **TFHE-rs measured 2026-12-25:** compilation works (PBS 78 → 137, `size_of_inputs` 192 →
+  768 B) but `predict(fhe="simulate")` raises, `predict(fhe="execute")` returns **wrong,
+  nondeterministic labels**, and `tfhers.bridge.import_value` panics on a one-element input
+  (`the size limit has been reached`, exit 134). Root cause is a TFHE-rs version skew:
+  concrete-python bundles `tfhe 0.10.0` while concrete-ml-extensions builds against later
+  TFHE-rs git revs; **2.11.0 does not lift it** (2.11.0+ext 0.1.9 wrong labels; 2.11.0+ext
+  0.2.0 `UnexpectedEof` panic; 2.10.0+ext 0.2.0 same size-limit abort). The v2.11 Rust-side
+  route (`tfhers.TFHERSIntegerType` + Rust `tfhe` 0.10 `KeysetBuilder`) is documented
+  upstream but not integrated. Bundle save refuses a radix circuit. Design + numbers:
+  `docs/guides/interoperability.md`.
 - **Phase 8 — complete (P8.1–P8.3).** The built docs site is published on Read the Docs at
   <https://hesurrogate.readthedocs.io/en/latest/> (project `hesurrogate`, connected to
   `mghasemi/HESurrogate` `main`, build succeeds with `fail_on_warning`). A GitHub incoming

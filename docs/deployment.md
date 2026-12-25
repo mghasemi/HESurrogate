@@ -16,7 +16,7 @@ manifest records which file is which:
 | `server.zip` | server | the compiled circuit, as an **MLIR** export (portable across hosts of the same architecture) |
 | `quantized_model.joblib` | development | the terminal estimator's fitted state, used by the re-compilation hook |
 | `<name>.hebundle.manifest.json` | both | schema-v2 manifest: per-artifact SHA-256, provenance, known gaps |
-| `rust/` (optional) | Rust server | `server.zip` + a generated `Cargo.toml`/`src/main.rs` scaffold (see {doc}`guides/interoperability`) |
+| `rust/` (optional) | Rust server | `server.zip` + a generated `Cargo.toml` / `build.rs` / `src/main.rs` / `README.md` crate (see {doc}`guides/interoperability`) |
 
 The split is the security property, not a packaging detail: `client_preprocessor` runs
 **plaintext on the client**, `fhe_estimator` runs **encrypted on the server**, and nothing
