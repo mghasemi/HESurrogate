@@ -1,8 +1,10 @@
-# The Honest FHE Benchmark — Pre-Registered Protocol (v1.0.0)
+# The Honest FHE Benchmark — Pre-Registered Protocol (v1.0.1)
 
-**Status:** FROZEN before any benchmark measurement.
-**Protocol version:** `1.0.0` · **Frozen:** 2026-12-26
-**Protocol SHA-256 (canonical JSON):** `a599c9072f468862b2ab3166886a47a81e02b648e2d174c26cf0300b34eb3262`
+**Status:** FROZEN before any benchmark measurement (v1.0.1 is a pre-measurement protocol
+clarification logged in the [Deviations](#11-deviations-log) log; no data were generated
+under v1.0.0).
+**Protocol version:** `1.0.1` · **Frozen:** 2026-12-26
+**Protocol SHA-256 (canonical JSON):** `9d8c55eb3f3e71d2a3ed09828d234482b167e083db17fdd5cc5454aa429036d1`
 **Machine-readable source of truth:** `benchmarks/honest_benchmark.py` (this document describes it;
 where they disagree, the script's pinned fingerprints catch the drift).
 
@@ -112,15 +114,18 @@ LogisticRegression `max_iter = 300`.
 ### 5.2 Arms
 
 - **Baseline Arm — plaintext AutoML → post-hoc quantisation/compilation.**
-  `SKSurrogate.structsearch.SurrogateRandomCV` scores plaintext CV (no compilation during
-  search) over the model-family space above with the dataset primary metric. The best plaintext
-  candidate is refitted on the full development split and then quantised/compiled **post-hoc**
-  with fixed `n_bits = 4`, Concrete ML default PBS error (`p_error` unset), no
-  `rounding_threshold_bits`, and **no retries** — a compile failure is a recorded result.
-  For the frontier only, the selected plaintext pipeline is additionally compiled at each
-  `n_bits ∈ {2, 3, 4, 5, 6, 8}` (fixed post-hoc sweep; the primary endpoint remains `n_bits = 4`).
+  One plaintext `SKSurrogate.structsearch.SurrogateRandomCV` chain per model family
+  (5 trials each, `min_evals = 5`, pooled to 20 trials per dataset) scores plaintext CV
+  (no compilation during search) over the model-family space above with the dataset primary
+  metric. The best plaintext candidate is refitted on the full development split and then
+  quantised/compiled **post-hoc** with fixed `n_bits = 4`, Concrete ML default PBS error
+  (`p_error` unset), no `rounding_threshold_bits`, and **no retries** — a compile failure is
+  a recorded result. For the frontier only, the selected plaintext pipeline is additionally
+  compiled at each `n_bits ∈ {2, 3, 4, 5, 6, 8}` (fixed post-hoc sweep; the primary endpoint
+  remains `n_bits = 4`).
 - **HESurrogate Arm — simulation-scored, circuit-profile-aware search.**
-  `hesurrogate.core.search.FHESurrogateSearch` wraps each candidate in
+  One `hesurrogate.core.search.FHESurrogateSearch` chain per model family (5 trials each,
+  `min_evals = 5`, pooled to 20 trials per dataset) wraps each candidate in
   `FHEScoringPipeline(simulate=True)` (compiled on the training fold, scored by
   `fhe="simulate"` with budgets via `FHEObjective`). Search knobs: `n_bits` int [2, 8],
   `p_error` log-uniform [1e-4, 1e-1], error knob fixed to `p_error` (Concrete ignores
@@ -134,11 +139,13 @@ LogisticRegression `max_iter = 300`.
 
 ### 5.3 What "equal budget" means
 
-`equal_budget = {"search_trials_per_dataset_arm": 20, "cv_folds": 3,
-"model_families_per_task": 4, "primary_metric_per_task": {...}, "splits": identical,
-"cv_splits": identical, "wall_clock_budget": null}`.
+`equal_budget = {"search_trials_per_dataset_arm": 20, "trials_per_family": 5,
+"cv_folds": 3, "model_families_per_task": 4, "primary_metric_per_task": {...},
+"splits": identical, "cv_splits": identical, "wall_clock_budget": null}`.
 
-- Same optimizer trial count: `max_iter = 20`, `min_evals = 5` per dataset and arm (20 candidate configurations × 3 folds = 60 fits; every candidate in the HESurrogate arm also compiles its fold circuit).
+- Same optimizer trial count: one chain per registered model family with `max_iter = 5`,
+  `min_evals = 5` (4 families pooled = 20 candidate configurations × 3 folds = 60 fits per
+  dataset and arm; every candidate in the HESurrogate arm also compiles its fold circuit).
 - Same registered model families and hyperparameter domains; the HESurrogate arm additionally samples FHE knobs; the baseline arm fixes quantisation post-hoc (`n_bits = 4`).
 - **No wall-clock budget**: compilation time is hardware-dependent and reported as an outcome. The extra post-hoc sweep compiles (6 per baseline dataset) are evaluation points on the frontier, not search budget.
 
@@ -260,3 +267,11 @@ Append-only. Any change after 2026-12-26 gets a dated entry with rationale; affe
 rerun and both the preregistered and deviated results reported.
 
 - None as of 2026-12-26 (v1.0.0 frozen).
+- **2026-12-26 — v1.0.1 (pre-measurement clarification, no data generated under v1.0.0).**
+  SKSurrogate's `SurrogateRandomCV` optimises a single estimator instance per chain and cannot
+  vary the estimator class within one chain. To cover all four registered model families
+  within the frozen 20-trial budget, each family now gets its own 5-trial chain
+  (`max_iter = 5`, `min_evals = 5`, pooled = 20 trials × 3 folds per dataset and arm) in
+  both arms. No dataset, split, seed, model space, metric, FHE budget or endpoint changed.
+  `protocol_sha256` updated to
+  `9d8c55eb3f3e71d2a3ed09828d234482b167e083db17fdd5cc5454aa429036d1`.

@@ -6,16 +6,27 @@ All notable changes to HESurrogate are recorded here. The format follows
 
 ## [Unreleased]
 
-### Added — Honest FHE Benchmark protocol (G2.1)
+### Added — Honest FHE Benchmark (protocol v1.0.1 + measured results, G2.1–G2.2)
 
-- `benchmarks/DESIGN.md` — frozen pre-registered protocol v1.0.0 (`protocol_sha256`
-  `a599c907…eb3262`): 8 offline tabular datasets (4 classification, 4 regression), two
-  equal-budget arms (plaintext AutoML → post-hoc quantisation/compilation vs
-  simulation-scored `FHESurrogateSearch`), sealed splits, simulation-vs-execution divergence,
-  Pareto-frontier definitions and a descriptive statistical plan.
-- `benchmarks/honest_benchmark.py` — single-command reproducibility
-  (`--protocol`, `--check`) with pinned dataset/split fingerprints and environment pins;
-  pinned by `tests/test_honest_benchmark_protocol.py`.
+- `benchmarks/DESIGN.md` — frozen pre-registered protocol v1.0.1 (`protocol_sha256`
+  `9d8c55eb…036d1`; v1.0.1 pre-measurement clarification: one 5-trial search chain per
+  model family, pooled to the 20-trial budget): 8 offline tabular datasets (4
+  classification, 4 regression), two equal-budget arms (plaintext AutoML → post-hoc
+  quantisation/compilation vs simulation-scored `FHESurrogateSearch`), sealed splits,
+  simulation-vs-execution divergence, Pareto-frontier definitions and a descriptive
+  statistical plan.
+- `benchmarks/honest_benchmark.py` — single-command reproducibility and measurement:
+  `--protocol`, `--check`, `--run` (also `benchmarks/honest_benchmark_run.py`),
+  with pinned dataset/split fingerprints and environment pins; pinned by
+  `tests/test_honest_benchmark_protocol.py`.
+- Measured snapshot `benchmarks/honest_benchmark.json` + `benchmarks/honest_benchmark.md`
+  and the published docs page [`docs/guides/honest-benchmark.md`](docs/guides/honest-benchmark.md):
+  mean paired Δ −0.0275
+  (W/T/L 3/0/5, bootstrap 95 % CI [−0.0606, +0.0024], 0 failures) — no evidence of
+  HESurrogate superiority under the frozen protocol; frontier counts, encrypted round-trip
+  costs and simulation-vs-execution divergence (one 1.0055 absolute / 0.0012 relative
+  regression gap on `friedman2`) are reported, with the budget-overrun finding on
+  `friedman2` (baseline 442-PBS tree beat the budget-constrained HESurrogate).
 
 ## [0.1.0] — 2026-12-26
 

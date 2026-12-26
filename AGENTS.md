@@ -81,10 +81,10 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-26, measured on the dev host): **519** fast-tier tests
+Current suite size (2026-12-26, measured on the dev host): **527** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **16** release-gating
 Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus **2** `experimental`
-interop-gate tests (Rust crate build, TFHE-rs abort probe), **537** collected; plus **86**
+interop-gate tests (Rust crate build, TFHE-rs abort probe), **545** collected; plus **86**
 Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
@@ -646,9 +646,11 @@ the Docs.
   that a pre-fix run (`3dcf1ef`, digest `2500a3e9…`) had re-pointed was restored from the
   `v0.1.0` image, so `0.1.0` and `v0.1.0` again both equal `sha256:18503b4b…a8b3`.
 - **Gradual plan — G2.1 complete (pre-registered Honest FHE Benchmark protocol).**
-  `benchmarks/DESIGN.md` (protocol v1.0.0, `protocol_sha256`
-  `a599c9072f468862b2ab3166886a47a81e02b648e2d174c26cf0300b34eb3262`, frozen 2026-12-26) +
-  `benchmarks/honest_benchmark.py` CLI (`--protocol` prints `{protocol_sha256, protocol}`,
+  `benchmarks/DESIGN.md` (protocol v1.0.1, `protocol_sha256`
+  `9d8c55eb3f3e71d2a3ed09828d234482b167e083db17fdd5cc5454aa429036d1`, frozen 2026-12-26;
+  v1.0.1 is a pre-measurement clarification — one 5-trial chain per model family pooled to
+  the 20-trial budget — logged in the Deviations section; v1.0.0 hash was `a599c907…eb3262`)
+  + `benchmarks/honest_benchmark.py` CLI (`--protocol` prints `{protocol_sha256, protocol}`,
   `--check` verifies dataset/split fingerprints and environment pins; no concrete/torch
   import). Frozen cohort: 8 offline datasets — 4 classification (`breast_cancer`, `wine`,
   `iris`, `synthetic_binary`) + 4 regression (`diabetes`, `friedman1`, `friedman2`,
@@ -663,8 +665,38 @@ the Docs.
   significance claims. Fast test `tests/test_honest_benchmark_protocol.py` (5 tests) pins
   the hash, fingerprints and equal-budget fields. Note the environment pin is
   `torch==2.3.1+cpu`; `--check` warns (not fails) on a different local build of the same
-  base version. Suite: 519 fast / 16 gating Tier-2 + 2 experimental / 537 collected /
-  86 Vitest.
+  base version. Suite: 519 fast at G2.1.
+- **Gradual plan — G2.2 complete (measured + published Honest FHE Benchmark).**
+  `benchmarks/honest_benchmark_run.py` implements `--run` (one isolated subprocess per
+  dataset, guarded child for encrypted execution with 7 GB memory guard and 600 s timeout,
+  kills recorded as failures) and `benchmarks/honest_benchmark.py --run` writes
+  `benchmarks/honest_benchmark.json` (853,066 B), `benchmarks/honest_benchmark.md`, and
+  the published docs page `docs/guides/honest-benchmark.md` (generated from the JSON;
+  regenerated equality pinned by `tests/test_honest_benchmark_results.py`). Core additive
+  telemetry for the frontier key-material pair: `FHEObjective._FoldReport` now records
+  `serialized_key_material_bytes` (sum of `size_of_bootstrap_keys_bytes` +
+  `size_of_keyswitch_keys_bytes`), aggregated as max across folds in
+  `FHESurrogateSearch.fhe_trials_`. Measured 2026-12-26 on the dev host (run wall 667.1 s,
+  8 workers, 0 failures; `--workers 8` oversubscribes concrete threads, single-dataset
+  smokes took 57–69 s with ~14 CPU-min each): primary sealed-test simulate `balanced_accuracy`
+  / `R²` paired Δ mean **−0.0275**, median −0.0084, W/T/L **3/0/5**, bootstrap 95 % CI
+  **[−0.0606, +0.0024]** → **no evidence of HESurrogate superiority** (H1 decision rule).
+  Per-dataset deltas: breast_cancer −0.0125, wine +0.0159, iris −0.0444, synthetic_binary
+  −0.0865, diabetes −0.0043, friedman1 +0.0068, friedman2 −0.1124, synthetic_linear
+  +0.0170. Key findings: both arms selected linear families on 7/8 datasets (all except
+  synthetic_binary baseline Logistic, HESurrogate DecisionTree; friedman2 baseline
+  DecisionTreeRegressor, HESurrogate Ridge); baseline's `friedman2` finalist used 442 PBS
+  (above the HESurrogate 128-PBS search budget) and won; all 16 finalists compiled and
+  executed (5 rows, 2 keygens each) with 0 failures; encrypted eval latency ranged
+  16.8 ms/row (Ridge) to 1,292.5 ms/row (442-PBS tree); eval keys 64 B (linear) to
+  47.9 MiB (tree); finalist compile dispersion seen on synthetic_binary HESurrogate
+  (0.8390 vs 0.8425); one simulate-vs-execute regression divergence on friedman2
+  HESurrogate keygen 1 (max abs 1.0055, rel 0.0012); all classification label agreements
+  1.000 and probability max diff 0.000000. Frontier counts per dataset/pair are in the
+  report; full points in JSON. Fast tests `tests/test_honest_benchmark_run.py` (5) +
+  `tests/test_honest_benchmark_results.py` (3) + protocol (5). Suite now 527 fast /
+  16 gating Tier-2 + 2 experimental / 545 collected / 86 Vitest. G2.3 (Zenodo DOI
+  archive) remains open; docs page currently states DOI accompanies archived artifacts.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

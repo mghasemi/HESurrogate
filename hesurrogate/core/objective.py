@@ -186,6 +186,22 @@ def _as_float(value: Any) -> float | None:
     return None if value is None else float(value)
 
 
+def _serialized_key_material_bytes(profile: dict[str, Any]) -> int | None:
+    """Theoretical key-material size from ``circuit.statistics`` (not a keygen measurement).
+
+    Sum of ``size_of_bootstrap_keys_bytes`` and ``size_of_keyswitch_keys_bytes`` when the
+    circuit is compiled and both counters are present; ``None`` otherwise. The circuit
+    metadata reports 0 bootstraps for e.g. an affine logistic-regression circuit.
+    """
+    if not profile.get("is_compiled"):
+        return None
+    bootstrap_keys = profile.get("size_of_bootstrap_keys_bytes")
+    keyswitch_keys = profile.get("size_of_keyswitch_keys_bytes")
+    if bootstrap_keys is None or keyswitch_keys is None:
+        return None
+    return int(bootstrap_keys) + int(keyswitch_keys)
+
+
 def _metric_function(name: str, *, n_classes: int, task: str) -> Callable[[Any, Any], float]:
     """Resolve a metric name to ``fn(y_true, y_pred)`` with the right averaging."""
     from sklearn import metrics
@@ -222,6 +238,7 @@ class _FoldReport:
     programmable_bootstrap_count: int | None = None
     latency_ms_proxy: float | None = None
     fhe_mode: str | None = None
+    serialized_key_material_bytes: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -233,6 +250,7 @@ class _FoldReport:
             "programmable_bootstrap_count": self.programmable_bootstrap_count,
             "latency_ms_proxy": self.latency_ms_proxy,
             "fhe_mode": self.fhe_mode,
+            "serialized_key_material_bytes": self.serialized_key_material_bytes,
         }
 
 
@@ -331,6 +349,7 @@ class FHEObjective:
         profile = circuit_profile(estimator, latency_ms_proxy=latency_per_row)
         telemetry = _telemetry_of(estimator)
         violations = self.violations(profile, telemetry, latency_per_row)
+        key_material_bytes = _serialized_key_material_bytes(profile)
 
         if violations:
             return _FoldReport(
@@ -342,6 +361,7 @@ class FHEObjective:
                 programmable_bootstrap_count=profile.get("programmable_bootstrap_count"),
                 latency_ms_proxy=latency_per_row,
                 fhe_mode=telemetry.get("fhe_mode"),
+                serialized_key_material_bytes=key_material_bytes,
             )
         return _FoldReport(
             outcome="scored",
@@ -352,6 +372,7 @@ class FHEObjective:
             programmable_bootstrap_count=profile.get("programmable_bootstrap_count"),
             latency_ms_proxy=latency_per_row,
             fhe_mode=telemetry.get("fhe_mode"),
+            serialized_key_material_bytes=key_material_bytes,
         )
 
     def violations(

@@ -468,6 +468,11 @@ def _aggregate_fhe_trial(event: dict[str, Any], reports: list[dict[str, Any]]) -
         for report in reports
         if report.get("latency_ms_proxy") is not None
     ]
+    key_material = [
+        int(report["serialized_key_material_bytes"])
+        for report in reports
+        if report.get("serialized_key_material_bytes") is not None
+    ]
     violations: list[str] = []
     for report in rejected:
         for problem in report.get("violations") or []:
@@ -489,6 +494,7 @@ def _aggregate_fhe_trial(event: dict[str, Any], reports: list[dict[str, Any]]) -
         "max_integer_bit_width": max(bits) if bits else None,
         "programmable_bootstrap_count": max(pbs) if pbs else None,
         "latency_ms_proxy": float(sum(latency) / len(latency)) if latency else None,
+        "serialized_key_material_bytes": max(key_material) if key_material else None,
         "overflow_count": sum(
             1
             for report in reports

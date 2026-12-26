@@ -232,6 +232,7 @@ env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs
 | [`docs/guides/explainability.md`](docs/guides/explainability.md) | simulated explainability, sensitivity, conformal intervals, fidelity reports |
 | [`docs/guides/interoperability.md`](docs/guides/interoperability.md) | Rust export and the TFHE-rs version gate (experimental, non-gating) |
 | [`docs/guides/examples-and-benchmarks.md`](docs/guides/examples-and-benchmarks.md) | example notebooks, benchmark suite, the pre-registered Honest FHE Benchmark protocol, building the docs |
+| [`docs/guides/honest-benchmark.md`](docs/guides/honest-benchmark.md) | measured Honest FHE Benchmark results: paired accuracy/R², Pareto frontier, simulation-vs-execution divergence, negative results |
 | [`docs/federation-design.md`](docs/federation-design.md) | federation: trust model, `.modelcard` import, aggregation + DP, client CLI, serving measurements, gaps |
 | [`docs/api-design.md`](docs/api-design.md) | control plane + serving plane layers, client flow, measurements, gaps |
 | [`docs/guides/cohort-eda.md`](docs/guides/cohort-eda.md) | multi-dataset cohort EDA: compare, linkage, cohort reports (API + Web UI), method contracts, caveats |

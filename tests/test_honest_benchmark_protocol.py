@@ -83,6 +83,8 @@ def test_arms_are_equal_budget_with_only_fhe_scoring_different():
     assert baseline["scoring"] == "plaintext_primary_metric"
     assert hesurrogate["scoring"] == "fhe_simulate_primary_metric"
     assert baseline["fhe_knobs"] == "none (model hyperparameters only)"
+    assert protocol["version"] == "1.0.1"
+    assert baseline["trials_per_family"] == hesurrogate["trials_per_family"] == 5
     assert protocol["equal_budget"]["wall_clock_budget"] is None
     assert protocol["equal_budget"]["search_trials_per_dataset_arm"] == 20
     assert protocol["equal_budget"]["cv_folds"] == 3

@@ -136,6 +136,9 @@ def test_objective_scores_the_metric_when_the_budget_holds():
     assert report["violations"] == []
     assert report["fhe_mode"] == "simulate"
     assert report["latency_ms_proxy"] > 0.0
+    # Theoretical key-material proxy from circuit.statistics, recorded per fold.
+    assert report["serialized_key_material_bytes"] is not None
+    assert report["serialized_key_material_bytes"] > 0
     assert objective.ledger_summary()["n_scored"] == 1
 
 

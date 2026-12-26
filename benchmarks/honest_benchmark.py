@@ -50,7 +50,7 @@ __all__ = [
     "main",
 ]
 
-PROTOCOL_VERSION = "1.0.0"
+PROTOCOL_VERSION = "1.0.1"
 FROZEN_DATE = "2026-12-26"
 MASTER_SEED = 20260101
 TEST_FRACTION = 0.30
@@ -302,6 +302,9 @@ ARMS: dict[str, dict[str, Any]] = {
             "folds": CV_FOLDS,
             "trials": SEARCH_TRIALS,
             "min_evals": MIN_EVAL_TRIALS,
+            "trials_per_family": 5,
+            "min_evals_per_family": 5,
+            "search_structure": "one SurrogateRandomCV chain per model family, pooled",
             "search_seed": "split_seed + 2",
             "estimator_random_state": "split_seed + 3",
         },
@@ -335,6 +338,9 @@ ARMS: dict[str, dict[str, Any]] = {
             "folds": CV_FOLDS,
             "trials": SEARCH_TRIALS,
             "min_evals": MIN_EVAL_TRIALS,
+            "trials_per_family": 5,
+            "min_evals_per_family": 5,
+            "search_structure": "one FHESurrogateSearch chain per model family, pooled",
             "search_seed": "split_seed + 2",
             "estimator_random_state": "split_seed + 3",
         },
@@ -351,6 +357,7 @@ ARMS: dict[str, dict[str, Any]] = {
 
 EQUAL_BUDGET: dict[str, Any] = {
     "search_trials_per_dataset_arm": SEARCH_TRIALS,
+    "trials_per_family": 5,
     "cv_folds": CV_FOLDS,
     "model_families_per_task": 4,
     "primary_metric_per_task": {
@@ -574,7 +581,7 @@ def protocol_document() -> dict[str, Any]:
 
 
 # Frozen expected fingerprints (filled from the 2026-12-26 run on the pinned stack).
-EXPECTED_PROTOCOL_SHA256 = "a599c9072f468862b2ab3166886a47a81e02b648e2d174c26cf0300b34eb3262"
+EXPECTED_PROTOCOL_SHA256 = "9d8c55eb3f3e71d2a3ed09828d234482b167e083db17fdd5cc5454aa429036d1"
 EXPECTED_DATASET_SHA256: dict[str, str] = {
     "breast_cancer": "bd8e8a4b04893985b870419bceccba58e1233c64013d34485306741c84e2684d",
     "wine": "7e1b922605516256ddff86fd4add4f2fd7d2587d8eabaf043f306ebbf3fc1dd1",
@@ -708,8 +715,34 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="verify dataset/split/protocol fingerprints and installed environment pins",
     )
+    mode.add_argument(
+        "--run",
+        action="store_true",
+        help="run the frozen benchmark protocol and write benchmarks/honest_benchmark.{json,md}",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="dataset worker processes for --run (default: cpu_count // 4, capped at 8)",
+    )
+    parser.add_argument(
+        "--run-dir",
+        default=None,
+        help="optional working directory for --run checkpoints and per-dataset results",
+    )
     parser.add_argument("--compact", action="store_true", help="single-line JSON")
     args = parser.parse_args(argv)
+
+    if args.run:
+        from pathlib import Path as _Path
+
+        here = str(_Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        from honest_benchmark_run import run_benchmark
+
+        return run_benchmark(workers=args.workers, run_dir=args.run_dir)
 
     if args.check:
         report = verify_protocol(check_pins=True)
