@@ -40,8 +40,9 @@ manifest (no arm64, see below).
 | Tag | Meaning |
 | :--- | :--- |
 | `latest` | newest build from `main` / release tags |
-| `0.1.0.dev0` | `hesurrogate.__version__` of the build |
-| `vX.Y.Z` | git release tag (published when the tag is pushed) |
+| `0.1.0` | `hesurrogate.__version__` of the release build |
+| `v0.1.0` | git release tag |
+| `0.1.0.dev0` | pre-release dev build (kept for earlier pins) |
 
 ```bash
 # one command: control plane + serving plane + Web UI on :8013, state in a named volume
@@ -61,14 +62,18 @@ in `.github/workflows/docker.yml` runs on pushes to `main` (version + `latest`) 
 tags (git tag + version + `latest`), after the in-image Tier-1/Tier-2 smoke tests, using
 the `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` repository secrets.
 
-**Measured 2026-12-26** (Docker workflow run `51909114087`, jobs `build-and-test` +
-`publish` both green): `mghasemi/hesurrogate:0.1.0.dev0` and `:latest` point at manifest
-`sha256:55458b50e68e7a3ea89104e7d12600d27562c42e928018479fb15cf9df0bffc0` — architecture
-`amd64/linux`, 969,778,053 B compressed (3.73 GB on disk), `hesurrogate 0.1.0.dev0` +
+**Measured 2026-12-26** (v0.1.0 release): `mghasemi/hesurrogate:0.1.0`, `:v0.1.0` and
+`:latest` point at manifest
+`sha256:18503b4bccf9dde7566f0fdee73ae59c55fbfdf0b74ba6359349a9dfe8e9a8b3` — architecture
+`amd64/linux`, 969,778,386 B compressed (3.73 GB on disk); Docker workflow run
+`51911072008` (main) and run `51911711479` (tag) both passed `build-and-test` + `publish`.
+The pre-release tags `0.1.0.dev0`/`latest` earlier resolved to
+`sha256:55458b50e68e7a3ea89104e7d12600d27562c42e928018479fb15cf9df0bffc0` (969,778,053 B;
+run `51909114087`). Smoke of the same image content: `hesurrogate 0.1.0` +
 `concrete-ml 1.9.0` + `concrete-python 2.10.0`; container uid 10001; `/api/ready` 200
 (`status: ready`, `storage_writable: true`, `compiler_linker: true`), `/` 200 (562 B SPA),
-`/api/health` 200; compose `--profile prod up -d` reported `healthy`. Both tags move on
-every `main` push; pin a digest or a `vX.Y.Z` tag for a fixed artifact.
+`/api/health` 200; compose `--profile prod up -d` reported `healthy`. `latest` and the
+version tag move on every `main` push; pin a digest or a `vX.Y.Z` tag for a fixed artifact.
 
 ### macOS Apple Silicon (arm64 host, amd64 image)
 

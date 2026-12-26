@@ -605,6 +605,26 @@ the Docs.
   `provenance: false` after the in-image smoke/Tier-2 tests (`DOCKERHUB_USERNAME` /
   `DOCKERHUB_TOKEN` repo secrets set). Apple Silicon Rosetta/QEMU guidance added to
   `docker/README.md` and `docs/guides/installation.md`; native arm64 remains upstream-blocked.
+- **Gradual plan — G1.2 complete (v0.1.0 released).** Commit `64da3d0`, annotated tag `v0.1.0`
+  on `64da3d0ab29e9c27f6609c35c059c03e7f290339`. `hesurrogate.__version__ = "0.1.0"`;
+  `tests/bundle/test_contract_v010.py` (3 tests) pins the frozen `.hebundle` schema-v2
+  contract (version, `BUNDLE_FORMAT_VERSION == 1`, `ARTIFACT_ROLES`, manifest top-level
+  keys, `configuration.bundle_format_version`, `configuration.fhe` keys/`ciphertext_format`
+  `"concrete"`/target keys, `artifacts[].{path,role,sha256,bytes}`); contract table in
+  `docs/guides/bundles-and-registry.md`; `CHANGELOG.md` added (shipped in sdist via
+  `MANIFEST.in`); classifier `3 - Alpha`; README/installation document
+  `pip install hesurrogate==0.1.0`. PyPI `hesurrogate 0.1.0`: wheel
+  `hesurrogate-0.1.0-py3-none-any.whl` 235,767 B sha256
+  `2ee00b4a10b545dcb7c8d7437711a53c485a130afd3308ebd4a2bf3c1718f5fd`; sdist
+  `hesurrogate-0.1.0.tar.gz` 215,209 B sha256
+  `cfe3831ad881a2b87f596c774442c81dcab477a043f92e5424b8f0de30e3259c` (both match local
+  `uv build`, `twine check` PASSED). Clean-venv `uv pip install hesurrogate==0.1.0` from
+  PyPI (Python 3.11): import `0.1.0` with no concrete/torch imported, `hesurrogate-client
+  --help` ok, LogisticRegression compile (max bit width 12) + `predict(fhe="simulate")`.
+  CI run `51911072066` green (test/docs/webui). Docker Hub `0.1.0`, `v0.1.0`, `latest` =
+  manifest `sha256:18503b4bccf9dde7566f0fdee73ae59c55fbfdf0b74ba6359349a9dfe8e9a8b3`
+  (amd64/linux, 969,778,386 B), runs `51911072008` (main) and `51911711479` (tag) green.
+  Suite: 512 fast / 18 Tier-2 / 530 collected / 86 Vitest.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
