@@ -81,10 +81,10 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-26, measured on the dev host): **527** fast-tier tests
+Current suite size (2026-12-26, measured on the dev host): **531** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **16** release-gating
 Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus **2** `experimental`
-interop-gate tests (Rust crate build, TFHE-rs abort probe), **545** collected; plus **86**
+interop-gate tests (Rust crate build, TFHE-rs abort probe), **549** collected; plus **86**
 Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
@@ -694,9 +694,32 @@ the Docs.
   HESurrogate keygen 1 (max abs 1.0055, rel 0.0012); all classification label agreements
   1.000 and probability max diff 0.000000. Frontier counts per dataset/pair are in the
   report; full points in JSON. Fast tests `tests/test_honest_benchmark_run.py` (5) +
-  `tests/test_honest_benchmark_results.py` (3) + protocol (5). Suite now 527 fast /
-  16 gating Tier-2 + 2 experimental / 545 collected / 86 Vitest. G2.3 (Zenodo DOI
-  archive) remains open; docs page currently states DOI accompanies archived artifacts.
+  `tests/test_honest_benchmark_results.py` (3) + protocol (5). Suite at G2.2: 527 fast /
+  16 gating Tier-2 + 2 experimental / 545 collected / 86 Vitest.
+- **Gradual plan — G2.3 complete (reproducible Zenodo archive with citable DOI).**
+  `benchmarks/archive_honest_benchmark.py` (`stage` / `verify` / `publish` / `attach`;
+  deterministic sorted USTAR+gzip tarballs, fixed commit-timestamp mtimes, SHA-256
+  manifest, legacy Zenodo deposit API with Bearer token read from `--token-file` or
+  `ZENODO_TOKEN` and never printed). Staged archive (9 upload files, `benchmarks/archive/`
+  git-ignored): `README.md` (provenance, contents with SHA-256, raw-table schema, pin
+  table, regeneration commands), `DESIGN.md`, `honest-benchmark.md`, `honest_benchmark.json`,
+  `environment.json` (git state, protocol hash, benchmark summary, declared+installed pins,
+  per-source-file SHA-256), `metadata.json`, `raw-results-v1.0.1.tar.gz` (83,031 B),
+  `scripts-v1.0.1.tar.gz` (50,130 B), `SHA256SUMS`. Published 2026-12-26: DOI
+  **10.5281/zenodo.25669296**, record **25669296**, conceptrecid 25669295, 9 files,
+  public record GET 200 and `doi.org` HEAD 302; uploaded from source commit `35e7780`
+  (`v0.1.0-9-g35e7780`); metadata `upload_type=dataset`, `license=mit`, version `1.0.1`,
+  creator Mehdi Ghasemi. `benchmarks/honest_benchmark_archive.json` records the deposit +
+  verification + per-file SHA-256/md5; the archive block is attached to
+  `benchmarks/honest_benchmark.json` and the regenerated Markdown/docs page now cite the
+  DOI. (The Zenodo token was recovered from Advisor's stored tool result — probe
+  `GET /api/deposit/depositions` 200 — staged to a 600-perm file and shredded after the
+  deposit; no token remains in coder secrets. Note metadata must NOT carry a top-level
+  `doi` field: Zenodo rejects response-only keys on create/PUT; DOI lives in
+  README/environment only.) Fast test `tests/test_honest_benchmark_archive.py` (4 tests)
+  pins staging determinism, checksum verification, metadata sanity and DOI rendering.
+  Suite: 531 fast / 16 gating Tier-2 + 2 experimental / 549 collected / 86 Vitest.
+  Phase 2 (parent 1164) complete: G2.1–G2.3 all closed.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

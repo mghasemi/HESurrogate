@@ -21,12 +21,18 @@ All notable changes to HESurrogate are recorded here. The format follows
   `tests/test_honest_benchmark_protocol.py`.
 - Measured snapshot `benchmarks/honest_benchmark.json` + `benchmarks/honest_benchmark.md`
   and the published docs page [`docs/guides/honest-benchmark.md`](docs/guides/honest-benchmark.md):
-  mean paired Δ −0.0275
-  (W/T/L 3/0/5, bootstrap 95 % CI [−0.0606, +0.0024], 0 failures) — no evidence of
+  mean paired Δ −0.0275 (W/T/L 3/0/5, bootstrap 95 % CI [−0.0606, +0.0024], 0 failures)
+  — no evidence of
   HESurrogate superiority under the frozen protocol; frontier counts, encrypted round-trip
   costs and simulation-vs-execution divergence (one 1.0055 absolute / 0.0012 relative
   regression gap on `friedman2`) are reported, with the budget-overrun finding on
   `friedman2` (baseline 442-PBS tree beat the budget-constrained HESurrogate).
+- Reproducible archive builder `benchmarks/archive_honest_benchmark.py` (`stage` /
+  `verify` / `publish` / `attach`) and Zenodo dataset record
+  [10.5281/zenodo.25669296](https://doi.org/10.5281/zenodo.25669296) (raw results,
+  protocol, reports, scripts, environment manifest, deterministic tarballs, SHA256SUMS);
+  `benchmarks/honest_benchmark_archive.json` records the verified deposit and the DOI is
+  cited on the docs page.
 
 ## [0.1.0] — 2026-12-26
 

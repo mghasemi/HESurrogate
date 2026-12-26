@@ -1,4 +1,14 @@
 {
+  "archive": {
+    "conceptrecid": "25669295",
+    "doi": "10.5281/zenodo.25669296",
+    "doi_url": "https://doi.org/10.5281/zenodo.25669296",
+    "published_utc": "2026-12-26T22:04:17Z",
+    "record_id": 25669296,
+    "source_commit": "35e778018fa0609b6354dcdc4d1ecdcbeb93114f",
+    "version": "1.0.1",
+    "zenodo_url": "https://zenodo.org/records/25669296"
+  },
   "config": {
     "cv_folds": 3,
     "protocol_version": "1.0.1",

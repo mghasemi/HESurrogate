@@ -1,0 +1,137 @@
+{
+  "base_url": "https://zenodo.org/api",
+  "conceptrecid": "25669295",
+  "doi": "10.5281/zenodo.25669296",
+  "doi_url": "https://doi.org/10.5281/zenodo.25669296",
+  "protocol": {
+    "sha256": "9d8c55eb3f3e71d2a3ed09828d234482b167e083db17fdd5cc5454aa429036d1",
+    "version": "1.0.1"
+  },
+  "publication_date": "2026-12-26",
+  "published_utc": "2026-12-26T22:04:17Z",
+  "record_id": 25669296,
+  "schema": "hesurrogate-honest-benchmark-archive/1",
+  "source_commit": "35e778018fa0609b6354dcdc4d1ecdcbeb93114f",
+  "source_describe": "v0.1.0-9-g35e7780",
+  "title": "HESurrogate Honest FHE Benchmark \u2014 raw results, protocol and scripts (v1.0.1)",
+  "uploaded_files": [
+    {
+      "bytes": 5193,
+      "md5": "47bdc8cc36f4bd36b70808d603d745a4",
+      "name": "README.md",
+      "sha256": "d629401aee5a995f6f870271ecf0a5350386b84fe0913b6ea5e8214de48f98bf",
+      "zenodo_checksum": "md5:47bdc8cc36f4bd36b70808d603d745a4"
+    },
+    {
+      "bytes": 19864,
+      "md5": "f63b546bbfbbc137a57ff3302807edae",
+      "name": "DESIGN.md",
+      "sha256": "e6ab5eaeb7198f54ca457d32e5bc51d9a6ad8aec35826feb0e0f79cdb2d34141",
+      "zenodo_checksum": "md5:f63b546bbfbbc137a57ff3302807edae"
+    },
+    {
+      "bytes": 13824,
+      "md5": "7d52e0bf01f80bf7af8ffbaa975bc3d8",
+      "name": "honest-benchmark.md",
+      "sha256": "a8c7e3b5e9dfd188f88c5a062c5c64c423b43182eddc0c4ba8d96e305291a6a7",
+      "zenodo_checksum": "md5:7d52e0bf01f80bf7af8ffbaa975bc3d8"
+    },
+    {
+      "bytes": 853066,
+      "md5": "2cf64b59aef05f96fe05194bebdcdb78",
+      "name": "honest_benchmark.json",
+      "sha256": "8b831db6e5af820eda0f6a7423fb380e97e00da860676c5cc826a08fe665ac9c",
+      "zenodo_checksum": "md5:2cf64b59aef05f96fe05194bebdcdb78"
+    },
+    {
+      "bytes": 5135,
+      "md5": "2c961582c06d34545eec91fc1e0ebd0b",
+      "name": "environment.json",
+      "sha256": "5b4424a4c98f6a4277af9d92ef10a1addbbb9047326e8b095e72b31a57858c8e",
+      "zenodo_checksum": "md5:2c961582c06d34545eec91fc1e0ebd0b"
+    },
+    {
+      "bytes": 2156,
+      "md5": "7568b39baf0918d55fa06174b062eacf",
+      "name": "metadata.json",
+      "sha256": "e80f9961065db71c48aff46d851190de120a7a0b50d3c4dca58a6f7141c779d4",
+      "zenodo_checksum": "md5:7568b39baf0918d55fa06174b062eacf"
+    },
+    {
+      "bytes": 83031,
+      "md5": "7788cd35da623640b73a2801a2f95901",
+      "name": "raw-results-v1.0.1.tar.gz",
+      "sha256": "652c31606c2dcb046ae28985d74641287fc88f47d2c792d55f11fd4d0af7d753",
+      "zenodo_checksum": "md5:7788cd35da623640b73a2801a2f95901"
+    },
+    {
+      "bytes": 50130,
+      "md5": "db5305a7b0626c1fefa7d64eaae8bcc4",
+      "name": "scripts-v1.0.1.tar.gz",
+      "sha256": "c2b56e77a5dd48c7d7cbff6fd083862733bdfeb2f03d208c0213405585b29598",
+      "zenodo_checksum": "md5:db5305a7b0626c1fefa7d64eaae8bcc4"
+    },
+    {
+      "bytes": 669,
+      "md5": "8f29dc77e36da81ed71ca92aac05ceee",
+      "name": "SHA256SUMS",
+      "sha256": "4d89691ae02e7a51047c17cabcfaa65be2806e96485bd7bcf32a22a92b2a4916",
+      "zenodo_checksum": "md5:8f29dc77e36da81ed71ca92aac05ceee"
+    }
+  ],
+  "verification": {
+    "doi_status": 302,
+    "files": [
+      {
+        "checksum": "md5:8f29dc77e36da81ed71ca92aac05ceee",
+        "name": "SHA256SUMS",
+        "size": 669
+      },
+      {
+        "checksum": "md5:47bdc8cc36f4bd36b70808d603d745a4",
+        "name": "README.md",
+        "size": 5193
+      },
+      {
+        "checksum": "md5:7568b39baf0918d55fa06174b062eacf",
+        "name": "metadata.json",
+        "size": 2156
+      },
+      {
+        "checksum": "md5:db5305a7b0626c1fefa7d64eaae8bcc4",
+        "name": "scripts-v1.0.1.tar.gz",
+        "size": 50130
+      },
+      {
+        "checksum": "md5:2cf64b59aef05f96fe05194bebdcdb78",
+        "name": "honest_benchmark.json",
+        "size": 853066
+      },
+      {
+        "checksum": "md5:f63b546bbfbbc137a57ff3302807edae",
+        "name": "DESIGN.md",
+        "size": 19864
+      },
+      {
+        "checksum": "md5:7788cd35da623640b73a2801a2f95901",
+        "name": "raw-results-v1.0.1.tar.gz",
+        "size": 83031
+      },
+      {
+        "checksum": "md5:2c961582c06d34545eec91fc1e0ebd0b",
+        "name": "environment.json",
+        "size": 5135
+      },
+      {
+        "checksum": "md5:7d52e0bf01f80bf7af8ffbaa975bc3d8",
+        "name": "honest-benchmark.md",
+        "size": 13824
+      }
+    ],
+    "public_record_status": 200,
+    "title": "HESurrogate Honest FHE Benchmark \u2014 raw results, protocol and scripts (v1.0.1)",
+    "version": "1.0.1"
+  },
+  "version": "1.0.1",
+  "zenodo_url": "https://zenodo.org/records/25669296"
+}

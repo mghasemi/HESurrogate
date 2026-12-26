@@ -59,7 +59,8 @@ The `protocol_sha256`, dataset fingerprints and split fingerprints are pinned in
 `tests/test_honest_benchmark_protocol.py`; edits to the protocol are append-only in the
 `Deviations` log of `DESIGN.md`. Measured results on the frozen protocol are published in
 {doc}`honest-benchmark` (paired endpoint, finalist costs, Pareto frontier counts,
-simulation-vs-execution divergence and negative results).
+simulation-vs-execution divergence and negative results); the archive is citable at Zenodo
+DOI [`10.5281/zenodo.25669296`](https://doi.org/10.5281/zenodo.25669296).
 
 ## What to watch for
 
