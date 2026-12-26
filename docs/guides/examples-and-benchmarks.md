@@ -58,7 +58,7 @@ env -u PYTHONPATH ./.venv/bin/python benchmarks/honest_benchmark.py --check
 The `protocol_sha256`, dataset fingerprints and split fingerprints are pinned in
 `tests/test_honest_benchmark_protocol.py`; edits to the protocol are append-only in the
 `Deviations` log of `DESIGN.md`. Measured results on the frozen protocol are published in
-{doc}`guides/honest-benchmark` (paired endpoint, finalist costs, Pareto frontier counts,
+{doc}`honest-benchmark` (paired endpoint, finalist costs, Pareto frontier counts,
 simulation-vs-execution divergence and negative results).
 
 ## What to watch for
