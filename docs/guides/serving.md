@@ -113,6 +113,64 @@ hesurrogate-client encrypt --specs specs/ --csv rows.csv --out rows.hepayloads \
 
 `--drift-log FILE.jsonl` appends each drift report as one JSON line on the client machine.
 
+### Encrypted local key storage and keygen seed policy
+
+Client keys default to an **envelope-encrypted keystore** (`key_storage="encrypted"`).
+Concrete ML's plaintext key-directory layout (`<keyset_id>/secretKey_*`, `pbsKey_*`, ...)
+is packed into one AES-256-GCM blob, `keys.enc`, encrypted under a random per-keystore
+data-encryption key (DEK). The DEK is wrapped with a key-encryption key (KEK) and the
+plaintext `keystore.json` holds only non-secret metadata (key-set id, file digests, KDF
+parameters, public evaluation-key digest); seeds and key material never appear there.
+The plaintext keyset exists only in an ephemeral `0700` temp directory while Concrete
+loads it into memory, and is deleted immediately afterwards.
+
+```python
+from hesurrogate.runtime.client import HEModelClient, KeyStorageError
+
+client = HEModelClient("build/toy.hebundle", key_dir="keys/",
+                       input_guard="reject", kek_provider=kms_provider)
+client.generate_keys()                 # 128-bit OS-entropy seeds by default
+print(client.health()["key_storage"])  # mode, environment, kek_source, encrypted_at_rest
+```
+
+KEK precedence (first available): `kek_provider=` callable (KMS/keyring adapter) →
+`kek=` raw 32-byte key (bytes/base64/hex) → `key_passphrase=` (scrypt, random salt) →
+`HESURROGATE_KEY_KEK` (base64/hex) → `HESURROGATE_KEY_KEK_FILE` (0600 file, base64/hex/32
+raw bytes). A wrong KEK, tampered blob, tampered metadata or modified ciphertext is
+refused (`KeyStorageError`); `evaluation_key_sha256` in metadata additionally verifies the
+unlocked keyset matches the public evaluation key captured at keygen time.
+
+| Mode | Detection | Behaviour |
+| :--- | :--- | :--- |
+| development | default / `HESURROGATE_MODE=dev` | encrypted by default; a local `0600` `.keystore-kek` is generated if no KEK source is given (convenience only) |
+| test | `HESURROGATE_MODE=test` or pytest | encrypted default; fixed keygen seeds permitted |
+| production | `HESURROGATE_MODE=prod` or `HESURROGATE_ENV=production` | refuses `key_storage="plaintext"`, legacy plaintext key directories, dev-local KEKs and test-seeded keystores; requires an external KEK before keygen/load |
+
+`key_storage="plaintext"` is an explicit development-only opt-out; a development
+encrypted client migrates a legacy plaintext keyset into the envelope on first use and
+removes the plaintext files. `health()["key_storage"]` reports the mode, environment,
+backend, `encrypted_at_rest`, `legacy_plaintext_keys`, `kek_source` and key-set id —
+never a KEK or seed.
+
+**Keygen seeds.** `generate_keys()` uses fresh 128-bit OS entropy for both the secret and
+encryption seeds (Concrete's bare `FHEModelClient` default is a fixed seed path; the SDK
+does not rely on it). Passing `secret_seed=`/`encryption_seed=` is a test-only facility:
+outside a test environment it raises `KeygenSeedError`, and a production-mode process
+refuses to load a keystore whose seeds are marked as test-fixed. Seeds are stored only
+inside the encrypted blob; they are never written to metadata, logs, health output or
+error messages.
+
+```bash
+# Production keygen: provide the KEK through the environment (or a KMS adapter in code)
+export HESURROGATE_MODE=prod
+export HESURROGATE_KEY_KEK_FILE=/run/secrets/hesurrogate-kek   # chmod 600
+hesurrogate-client keygen --specs specs/
+```
+
+`hesurrogate-client keygen --key-storage plaintext` opts into the explicit plaintext
+layout in development. In production every CLI subcommand that loads keys needs the same
+KEK environment variables.
+
 ## Server runtime
 
 ```python
@@ -213,6 +271,15 @@ wall clock goes; do not generalise the linear numbers to trees.
 - Calibration-range guardrails are heuristic: bounds come from the calibration inputset and
   do not prove that an in-range row cannot overflow a particular quantisation grid; PSI on
   small batches is noisy. Treat them as pre-encryption warnings, not a formal guarantee.
+- Encrypted key storage protects keys at rest with the configured KEK; it does not defend
+  a compromised host, process memory, or a stolen KEK/passphrase. The development-local
+  `.keystore-kek` file is colocated and is refused in production. Plaintext key files exist
+  briefly in a `0700` temp directory while Concrete loads them into memory; they are
+  removed immediately after loading (no key material is written into the bundle).
+- Keygen seeds persist inside the encrypted blob by necessity (Concrete derives its cache
+  path from them); protecting the keystore therefore also protects the private key. There
+  is no built-in KMS/OS-keyring client: supply a `kek_provider` callable or environment
+  key from your secret manager.
 - No request queue or rate limiting in the runtime; backpressure belongs to the proxy/worker
   configuration.
 - Per-row framing is simple, not optimal: circuit-level batching would require circuits

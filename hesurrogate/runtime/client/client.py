@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 import warnings
 import zipfile
@@ -37,6 +38,7 @@ from hesurrogate.runtime.client.guardrails import (
 )
 from hesurrogate.runtime.client.guardrails import profile_summary
 from hesurrogate.runtime.client.guardrails import psi_report as build_psi_report
+from hesurrogate.runtime.client.key_storage import KeyStore, resolve_keygen_seeds
 from hesurrogate.runtime.protocol import (
     ProtocolError,
     RemoteResponse,
@@ -52,6 +54,8 @@ __all__ = [
     "HEPayloadsError",
     "HEPAYLOADS_SCHEMA_VERSION",
     "InputRangeError",
+    "KeyStorageError",
+    "KeygenSeedError",
     "PreEncryptionWarning",
     "Transport",
     "read_hepayloads",
@@ -88,6 +92,14 @@ class FeatureSchemaError(ClientError, ValueError):
 
 class HEPayloadsError(ClientError, ValueError):
     """A ``.hepayloads`` archive is malformed, truncated or not ciphertexts only."""
+
+
+class KeyStorageError(ClientError):
+    """Encrypted key storage could not be configured, written, or unlocked."""
+
+
+class KeygenSeedError(ClientError, ValueError):
+    """A deterministic/fixed keygen seed was requested outside a test environment."""
 
 
 class PreEncryptionWarning(UserWarning):
@@ -196,6 +208,14 @@ class HEModelClient:
             inference. Drift stays local; the server never sees features or reports.
         drift_threshold: PSI value above which a feature is flagged in drift reports
             (default ``0.25``; the conventional "significant" band).
+        key_storage: ``"encrypted"`` (default) wraps Concrete ML's plaintext
+            ``key_dir`` layout in an AES-256-GCM envelope keystore; ``"plaintext"`` is
+            an explicit development-only opt-out and is refused in production mode.
+        kek_provider: Optional callable returning a 32-byte key-encryption key (for a
+            KMS/keyring integration). Called when keys are written or unlocked.
+        kek: Optional raw 32-byte KEK (bytes, base64 or 64 hex characters).
+        key_passphrase: Optional passphrase; a scrypt-derived KEK wraps the per-keystore
+            data-encryption key. The passphrase itself is never stored.
     """
 
     def __init__(
@@ -209,6 +229,10 @@ class HEModelClient:
         input_guard: str = "off",
         on_drift: Callable[[dict[str, Any]], None] | None = None,
         drift_threshold: float = 0.25,
+        key_storage: str = "encrypted",
+        kek_provider: Callable[[], bytes] | None = None,
+        kek: bytes | str | None = None,
+        key_passphrase: str | None = None,
         verify: bool = True,
         task: str | None = None,
         classes: Any = None,
@@ -302,6 +326,18 @@ class HEModelClient:
                 "key_dir must live outside the bundle directory: a bundle is an immutable "
                 "artifact and its checksums would stop matching once keys are written into it."
             )
+        self._keystore = KeyStore(
+            self.key_dir,
+            task_name=self.task_name,
+            model_version=self.model_version,
+            key_storage=key_storage,
+            kek_provider=kek_provider,
+            kek=kek,
+            key_passphrase=key_passphrase,
+            error_cls=KeyStorageError,
+            seed_error_cls=KeygenSeedError,
+        )
+        self.key_storage = self._keystore.key_storage
         self.on_request = on_request
         self.on_response = on_response
         #: Failures raised by audit hooks. Inference continues; the audit is best-effort.
@@ -319,11 +355,8 @@ class HEModelClient:
 
     @property
     def key_set_id(self) -> str | None:
-        """Directory name of the generated key set, once keys exist."""
-        if not self.key_dir.is_dir():
-            return None
-        entries = sorted(path.name for path in self.key_dir.iterdir() if path.is_dir())
-        return entries[0] if entries else None
+        """Keyset id from the encrypted envelope, plaintext meta, or legacy dirs."""
+        return self._keystore.key_set_id
 
     def health(self) -> dict[str, Any]:
         """What this client knows, without touching key material."""
@@ -342,35 +375,210 @@ class HEModelClient:
             "calibration_profile": profile_summary(
                 self.calibration_profile, self.n_features, self.n_features_transformed
             ),
+            "key_storage": self._keystore.health(),
         }
 
     # ----------------------------------------------------------------------- keys
+    def _new_cpu_client(self, key_dir: Path) -> Any:
+        """Construct a fresh Concrete FHEModelClient pointed at ``key_dir``."""
+        from concrete.ml.deployment import FHEModelClient
+
+        client = FHEModelClient(str(self.bundle_dir), key_dir=str(key_dir))
+        client.load()
+        return client
+
+    @staticmethod
+    def _load_keyset_into_memory(cpu: Any, keygen: dict[str, Any]) -> None:
+        """Load an existing concrete keyset from cache into memory.
+
+        Concrete derives its cache-directory name from the keygen seeds, so passing
+        the persisted seeds is what makes the decrypted files a cache hit. Falls back
+        to ``generate_private_and_evaluation_keys`` for minimal test doubles.
+        """
+        inner = getattr(cpu, "client", None)
+        if inner is not None and hasattr(inner, "keygen"):
+            inner.keygen(
+                force=False,
+                secret_seed=keygen["secret_seed"],
+                encryption_seed=keygen["encryption_seed"],
+            )
+        else:  # pragma: no cover - minimal stubs
+            cpu.generate_private_and_evaluation_keys(force=False)
+
     def _cpu_client(self):
-        if self._client is None:
-            from concrete.ml.deployment import FHEModelClient
+        if self._client is not None:
+            return self._client
+        if self._keystore.key_storage == "plaintext":
+            if self._keystore.is_production:
+                raise KeyStorageError(
+                    "unencrypted private key storage is refused in production mode"
+                )
+            if self.key_set_id is None:
+                raise ClientError(
+                    "no key set for this bundle: call generate_keys() before preparing "
+                    "an encrypted request"
+                )
+            cpu = self._new_cpu_client(self.key_dir)
+            if self._keystore.read_plaintext_meta() is not None:
+                self._load_keyset_into_memory(cpu, self._keystore.plaintext_keygen_info())
+            else:  # legacy plaintext keys from concrete's default keygen path
+                cpu.generate_private_and_evaluation_keys(force=False)
+            self._client = cpu
+            return cpu
+        # Encrypted keystore: decrypt into an ephemeral 0700 directory, load into
+        # Concrete's memory, verify the public evaluation-key digest, then delete the
+        # plaintext files immediately.
+        self._keystore.migrate_legacy_to_encrypted()
+        if not self._keystore.exists():
+            raise ClientError(
+                "no key set for this bundle: call generate_keys() before preparing "
+                "an encrypted request"
+            )
+        work, meta, expected_eval_sha = self._keystore.load_encrypted()
+        try:
+            keygen = meta["keygen"]
+            if self._keystore.is_production and str(keygen.get("seed_source")).startswith(
+                "test"
+            ):
+                raise KeygenSeedError(
+                    "refusing to load a keystore generated with fixed test keygen seeds "
+                    "in production mode; regenerate keys with OS entropy"
+                )
+            cpu = self._new_cpu_client(work)
+            self._load_keyset_into_memory(cpu, keygen)
+            if expected_eval_sha:
+                actual = hashlib.sha256(cpu.get_serialized_evaluation_keys()).hexdigest()
+                if actual != expected_eval_sha:
+                    raise KeyStorageError(
+                        "the unlocked keyset does not match the stored evaluation-key "
+                        "digest; refusing to continue"
+                    )
+        finally:
+            self._keystore.cleanup_work_dir(work)
+        self._client = cpu
+        return cpu
 
-            client = FHEModelClient(str(self.bundle_dir), key_dir=str(self.key_dir))
-            client.load()
-            self._client = client
-        return self._client
-
-    def generate_keys(self, *, force: bool = False) -> Path:
+    def generate_keys(
+        self,
+        *,
+        force: bool = False,
+        secret_seed: int | None = None,
+        encryption_seed: int | None = None,
+    ) -> Path:
         """Generate (or reuse) the private + evaluation key set on this machine.
 
         Args:
             force: Regenerate even when a key set exists. Every ciphertext encrypted
                 with the previous private key becomes undecryptable, so this is opt-in.
+            secret_seed: Fixed private-key seed — **test environments only**. Refused
+                outside a test environment; omit it to use 128-bit OS entropy.
+            encryption_seed: Fixed encryption seed — **test environments only**.
 
         Returns:
             The key directory.
+
+        Raises:
+            KeygenSeedError: When fixed seeds are requested outside a test environment
+                or are not 128-bit integers.
+            KeyStorageError: When encrypted storage is unavailable/refused (production
+                mode requires a KEK and refuses plaintext persistence).
         """
-        self.key_dir.mkdir(parents=True, exist_ok=True)
-        self._cpu_client().generate_private_and_evaluation_keys(force=force)
+        secret, encryption, seed_source = resolve_keygen_seeds(
+            secret_seed, encryption_seed, error_cls=KeygenSeedError
+        )
+        keygen = {
+            "secret_seed": secret,
+            "encryption_seed": encryption,
+            "seed_source": seed_source,
+        }
+        if self._keystore.key_storage == "plaintext":
+            return self._generate_plaintext(force=force, keygen=keygen)
+        return self._generate_encrypted(force=force, keygen=keygen)
+
+    def _generate_encrypted(self, *, force: bool, keygen: dict[str, Any]) -> Path:
+        if not force and self.key_set_id is not None:
+            self._cpu_client()
+            return self.key_dir
+        self._keystore.assert_can_write_encrypted()
+        self._client = None
+        work = self._keystore.new_work_dir()
+        cpu = None
+        try:
+            cpu = self._new_cpu_client(work)
+            inner = getattr(cpu, "client", None)
+            if inner is not None and hasattr(inner, "keygen"):
+                inner.keygen(
+                    force=True,
+                    secret_seed=keygen["secret_seed"],
+                    encryption_seed=keygen["encryption_seed"],
+                )
+            else:  # pragma: no cover - minimal stubs
+                cpu.generate_private_and_evaluation_keys(force=True)
+            eval_sha = hashlib.sha256(cpu.get_serialized_evaluation_keys()).hexdigest()
+            self._keystore.save_encrypted_from_work(
+                work, keygen=keygen, evaluation_key_sha256=eval_sha
+            )
+        finally:
+            self._keystore.cleanup_work_dir(work)
+        # A fresh encrypted key set replaces any legacy plaintext material (dev only;
+        # production refuses legacy plaintext keys at construction).
+        for legacy_id in self._keystore.legacy_key_set_ids():
+            shutil.rmtree(self.key_dir / legacy_id, ignore_errors=True)
+        try:
+            self._keystore.plaintext_meta_path().unlink()
+        except OSError:
+            pass
+        self._client = cpu
+        return self.key_dir
+
+    def _generate_plaintext(self, *, force: bool, keygen: dict[str, Any]) -> Path:
+        if self._keystore.is_production:
+            raise KeyStorageError(
+                "unencrypted private key persistence is refused in production mode"
+            )
+        if not force and self.key_set_id is not None:
+            self._cpu_client()
+            return self.key_dir
+        self._client = None
+        self.key_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(self.key_dir, 0o700)
+        for legacy_id in self._keystore.legacy_key_set_ids():
+            shutil.rmtree(self.key_dir / legacy_id, ignore_errors=True)
+        try:
+            self._keystore.plaintext_meta_path().unlink()
+        except OSError:
+            pass
+        cpu = self._new_cpu_client(self.key_dir)
+        inner = getattr(cpu, "client", None)
+        if inner is not None and hasattr(inner, "keygen"):
+            inner.keygen(
+                force=True,
+                secret_seed=keygen["secret_seed"],
+                encryption_seed=keygen["encryption_seed"],
+            )
+        else:  # pragma: no cover - minimal stubs
+            cpu.generate_private_and_evaluation_keys(force=True)
+        key_set_id = self._keystore.legacy_key_set_ids()
+        if not key_set_id:
+            raise KeyStorageError("concrete generated no plaintext keyset directory")
+        self._keystore.save_plaintext_meta(key_set_id[0], keygen)
+        self._client = cpu
         return self.key_dir
 
     def evaluation_keys(self) -> bytes:
         """Serialized public evaluation keys for the current key set."""
         return self._cpu_client().get_serialized_evaluation_keys()
+
+    def close(self) -> None:
+        """Drop cached client state and remove any ephemeral key directories."""
+        self._client = None
+        self._keystore.cleanup_all()
+
+    def __del__(self):  # pragma: no cover - best-effort cleanup
+        try:
+            self._keystore.cleanup_all()
+        except Exception:
+            pass
 
     # ----------------------------------------------------------------- features
     def _validate(self, X: Any) -> None:

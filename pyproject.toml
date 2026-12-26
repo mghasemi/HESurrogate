@@ -65,6 +65,9 @@ dependencies = [
     # `concrete/ml/torch/hybrid_model.py` without declaring it; every hybrid adapter and
     # runtime client reaches that module, so the wheel must provide it.
     "requests>=2.31",
+    # Phase G3.2: client-side AES-256-GCM envelope key storage (lazily imported, already
+    # pinned transitively by concrete-python; declared here because we call it directly).
+    "cryptography>=41",
 ]
 
 [tool.setuptools]

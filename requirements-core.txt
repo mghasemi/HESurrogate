@@ -47,3 +47,8 @@ cloudpickle>=2.2
 # measured in CI run 51508056104 and inside the Docker dev image. Pure Python, no pin
 # interaction with the compiled concrete-python wheel, so a lower bound is enough.
 requests>=2.31
+
+# Phase G3.2: client-side AES-256-GCM envelope key storage. Already pinned transitively
+# by concrete-python (requirements.lock.txt holds cryptography==51.0.1); imported lazily
+# inside hesurrogate.runtime.client.key_storage so the import surface stays light.
+cryptography>=41

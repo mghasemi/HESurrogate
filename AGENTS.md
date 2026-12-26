@@ -737,6 +737,27 @@ the Docs.
   `tests/runtime/test_client_guardrails.py` (8 fast, incl. real compiled-bundle server
   path) + 1 Tier-2 encrypted guardrail test + 2 CLI tests. Suite: 541 fast / 17 gating
   Tier-2 + 2 experimental / 560 collected / 86 Vitest; ruff and Sphinx `-W` clean.
+- **Gradual plan — G3.2 complete (encrypted local key storage + keygen seed policy).**
+  `hesurrogate/runtime/client/key_storage.py`: `KeyStore`/`KeyStorageError`/
+  `KeygenSeedError`/`resolve_keygen_seeds`; AES-256-GCM envelope (`keys.enc` + `keystore.json`
+  non-secret metadata, wrapped random DEK, DEK-KEK; metadata never contains seeds), KEK
+  sources `kek_provider` > `kek` > `key_passphrase` (scrypt) > `HESURROGATE_KEY_KEK` >
+  `HESURROGATE_KEY_KEK_FILE` (0600) > dev-local `.keystore-kek` (non-production only);
+  ephemeral 0700 work dir for Concrete, deleted immediately after keyset load; tamper/wrong
+  KEK/eval-digest mismatch raise `KeyStorageError`; legacy plaintext migrations; production
+  mode (`HESURROGATE_MODE=prod`/`HESURROGATE_ENV=production`) refuses plaintext storage,
+  legacy plaintext keys, dev-local KEKs and test-seeded keystores. Measured concrete fact:
+  `Keys.generate` defaults `secret_seed`/`encryption_seed` to 0 and `FHEModelClient` has no
+  seed API; `HEModelClient.generate_keys` now passes 128-bit OS-entropy seeds via
+  `cpu.client.keygen(...)`, persists them only inside the encrypted blob (Concrete derives
+  its cache dir name from both seeds), and refuses caller-fixed seeds outside test env
+  (`KeygenSeedError`) and test-seeded stores in production. `generate_keys(force=...)`
+  preflight-checks KEK before keygen; `key_storage="plaintext"` dev-only;
+  `hesurrogate-client keygen --key-storage encrypted|plaintext`; health exposes
+  `key_storage` (no secrets); `cryptography>=41` declared. Tests:
+  `tests/runtime/test_client_key_storage.py` (8 fast + 2 `fhe_execute`) + 1 CLI test; existing
+  Tier-2 client/multiclient/API key tests pass. Suite: 550 fast / 19 gating Tier-2 +
+  2 experimental / 571 collected / 86 Vitest; ruff and Sphinx `-W` clean.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

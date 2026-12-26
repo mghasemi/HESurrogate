@@ -121,6 +121,10 @@ origins; unset allows only localhost/127.0.0.1 on any port).
 | `HESURROGATE_SESSION_TTL` | `604800` | browser session lifetime in seconds |
 | `HESURROGATE_SESSION_COOKIE_SECURE` | off | adds the `Secure` flag to the session cookie (enable behind HTTPS) |
 
+Client-side `hesurrogate-client` key storage uses `HESURROGATE_KEY_KEK` /
+`HESURROGATE_KEY_KEK_FILE` (KEK for envelope-encrypted keys) and the same
+`HESURROGATE_MODE=prod` switch; see {doc}`guides/serving`.
+
 Size/effort caps live next to the features they protect: `HESURROGATE_MAX_UPLOAD_MB` (256),
 `HESURROGATE_MAX_EVAL_KEY_MB` (512), `HESURROGATE_EVAL_KEY_CACHE_MB` (256, `0` disables),
 `HESURROGATE_MAX_KEYS_PER_TASK` (8), `HESURROGATE_KEY_TTL_HOURS` (24, `0` disables),

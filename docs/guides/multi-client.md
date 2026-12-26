@@ -231,6 +231,13 @@ circuit with their own `key_uid`.
 | `status` | nothing (reads manifest/preprocessor only) | JSON health + schema hash |
 
 `--force` on `keygen` invalidates older ciphertexts' decryptability — it is opt-in.
+
+Client keys are stored in an AES-256-GCM envelope keystore by default (keys live outside
+the bundle; never upload the private key). In production (`HESURROGATE_MODE=prod`), set
+`HESURROGATE_KEY_KEK` or `HESURROGATE_KEY_KEK_FILE` (0600) — or supply `kek_provider=` /
+`key_passphrase=` through the SDK — and plaintext key storage is refused. See
+{doc}`serving` for the envelope format, KEK precedence and keygen-seed policy.
+
 `fetch-specs` refuses unknown archive members (including traversal names such as `../evil`) and
 missing `client.zip`/`preprocessor.joblib`/`manifest.json`, and it refuses to overwrite a
 non-empty `--out` directory. `upload-key` refuses to run before `keygen` and never reads or

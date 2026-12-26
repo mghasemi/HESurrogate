@@ -64,6 +64,36 @@ All notable changes to HESurrogate are recorded here. The format follows
   Suite: 541 fast / 17 gating Tier-2 + 2 experimental / 560 collected / 86 Vitest; ruff
   and Sphinx `-W` clean.
 
+### Added — Encrypted client key storage and keygen seed policy (G3.2)
+
+- **Envelope-encrypted local keys** (`hesurrogate/runtime/client/key_storage.py`,
+  `hesurrogate/runtime/client/client.py`): `HEModelClient(key_storage="encrypted")`
+  (default) packs Concrete ML's plaintext keyset into a single AES-256-GCM blob
+  (`keys.enc`) under a random per-keystore DEK, wrapped with a KEK; plaintext
+  `keystore.json` holds only non-secret metadata (key-set id, file digests, KDF params,
+  public evaluation-key digest). KEK precedence: `kek_provider=` callable (KMS/keyring) →
+  `kek=` raw 32-byte key → `key_passphrase=` (scrypt) → `HESURROGATE_KEY_KEK` →
+  `HESURROGATE_KEY_KEK_FILE` (0600). Plaintext keys exist only in an ephemeral 0700 temp
+  dir while Concrete loads them into memory, then are deleted; tamper/wrong-KEK/
+  mismatched-evaluation-key-digest refusals raise `KeyStorageError`. `key_storage="plaintext"`
+  is a dev-only opt-out; dev clients migrate legacy plaintext keysets into the envelope;
+  production (`HESURROGATE_MODE=prod` / `HESURROGATE_ENV=production`) refuses plaintext
+  storage, legacy plaintext keysets, local-dev KEKs and test-seeded keystores.
+- **Keygen seed policy**: `generate_keys(secret_seed=..., encryption_seed=...)` now uses
+  fresh 128-bit OS entropy by default (Concrete's bare default seed path is not used);
+  caller-provided fixed seeds raise `KeygenSeedError` outside a test environment
+  (`HESURROGATE_MODE=test` or pytest; production always denies), and seeds are stored only
+  inside the encrypted blob (never metadata/health/logs). `health()["key_storage"]`
+  reports mode/environment/backend/encryption state/`kek_source`/key-set id.
+- **CLI/packaging**: `hesurrogate-client keygen --key-storage encrypted|plaintext`
+  (default encrypted; JSON records the choice); `cryptography>=41` declared explicitly
+  (already pinned transitively at 51.0.1). Docs: `serving.md` (storage/KEK/modes/seed
+  policy), `multi-client.md`, `deployment.md`, API index entries for guardrails/key_storage.
+- **Tests**: `tests/runtime/test_client_key_storage.py` (8 fast + 2 `fhe_execute`),
+  1 CLI keygen test; existing encrypted client/API/multiclient tests pass unchanged.
+  Suite: 550 fast / 19 gating Tier-2 + 2 experimental / 571 collected / 86 Vitest; ruff
+  and Sphinx `-W` clean.
+
 ## [0.1.0] — 2026-12-26
 
 First public release of the **library** on PyPI and the `linux/amd64` runtime image on

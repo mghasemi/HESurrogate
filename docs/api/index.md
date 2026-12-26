@@ -85,6 +85,8 @@ a compiled-concrete wheel.
    hesurrogate.runtime.protocol
    hesurrogate.runtime.client
    hesurrogate.runtime.client.client
+   hesurrogate.runtime.client.guardrails
+   hesurrogate.runtime.client.key_storage
    hesurrogate.runtime.server.server
    hesurrogate.runtime.server.app
    hesurrogate.runtime.server.policy

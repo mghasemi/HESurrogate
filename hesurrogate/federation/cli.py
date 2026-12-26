@@ -51,6 +51,8 @@ from hesurrogate.runtime.client import (
     FeatureSchemaError,
     HEModelClient,
     HEPayloadsError,
+    KeygenSeedError,
+    KeyStorageError,
 )
 
 __all__ = ["CliError", "build_parser", "main"]
@@ -232,7 +234,7 @@ def cmd_fetch_specs(args: argparse.Namespace) -> None:
 
 
 def cmd_keygen(args: argparse.Namespace) -> None:
-    client = _open_client(args.specs)
+    client = _open_client(args.specs, key_storage=args.key_storage)
     existed = client.key_set_id is not None
     key_dir = client.generate_keys(force=args.force)
     print(
@@ -244,6 +246,7 @@ def cmd_keygen(args: argparse.Namespace) -> None:
                 "model_version": client.model_version,
                 "generated": bool(args.force or not existed),
                 "reused": bool(not args.force and existed),
+                "key_storage": args.key_storage,
             },
             indent=2,
         )
@@ -517,6 +520,12 @@ def build_parser() -> argparse.ArgumentParser:
     keygen.add_argument(
         "--force", action="store_true", help="regenerate even if a key set already exists"
     )
+    keygen.add_argument(
+        "--key-storage",
+        choices=["encrypted", "plaintext"],
+        default="encrypted",
+        help="local key persistence: AES-GCM envelope (default) or plaintext (dev only)",
+    )
     keygen.set_defaults(func=cmd_keygen)
 
     upload = subcommands.add_parser(
@@ -588,6 +597,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ClientError,
         FeatureSchemaError,
         HEPayloadsError,
+        KeyStorageError,
+        KeygenSeedError,
         OSError,
         ValueError,
     ) as error:

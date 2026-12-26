@@ -397,6 +397,22 @@ def test_keygen_reports_generation_versus_reuse(tmp_path, monkeypatch, capsys):
     assert reused["generated"] is False and reused["reused"] is True
 
 
+def test_cli_keygen_passes_key_storage_choice(tmp_path, monkeypatch, capsys):
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    created = _fake_client(monkeypatch, key_set_id=None)
+    assert (
+        cli.main(
+            ["keygen", "--specs", str(specs), "--key-storage", "plaintext"]
+        )
+        == 0
+    )
+    assert created[0].kwargs["key_storage"] == "plaintext"
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["key_storage"] == "plaintext"
+    assert summary["generated"] is True
+
+
 def test_upload_key_posts_only_public_evaluation_keys_and_records_uid(
     local_server, tmp_path, monkeypatch, capsys
 ):
