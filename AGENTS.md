@@ -81,10 +81,10 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-26, measured on the dev host): **514** fast-tier tests
+Current suite size (2026-12-26, measured on the dev host): **519** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **16** release-gating
 Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus **2** `experimental`
-interop-gate tests (Rust crate build, TFHE-rs abort probe), **532** collected; plus **86**
+interop-gate tests (Rust crate build, TFHE-rs abort probe), **537** collected; plus **86**
 Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
@@ -645,6 +645,26 @@ the Docs.
   only on `v*` (previously `main` also re-pushed the package version tag); the `0.1.0` tag
   that a pre-fix run (`3dcf1ef`, digest `2500a3e9…`) had re-pointed was restored from the
   `v0.1.0` image, so `0.1.0` and `v0.1.0` again both equal `sha256:18503b4b…a8b3`.
+- **Gradual plan — G2.1 complete (pre-registered Honest FHE Benchmark protocol).**
+  `benchmarks/DESIGN.md` (protocol v1.0.0, `protocol_sha256`
+  `a599c9072f468862b2ab3166886a47a81e02b648e2d174c26cf0300b34eb3262`, frozen 2026-12-26) +
+  `benchmarks/honest_benchmark.py` CLI (`--protocol` prints `{protocol_sha256, protocol}`,
+  `--check` verifies dataset/split fingerprints and environment pins; no concrete/torch
+  import). Frozen cohort: 8 offline datasets — 4 classification (`breast_cancer`, `wine`,
+  `iris`, `synthetic_binary`) + 4 regression (`diabetes`, `friedman1`, `friedman2`,
+  `synthetic_linear`). Equal-budget arms: Baseline (`SKSurrogate` plaintext
+  `SurrogateRandomCV` over 4 families → post-hoc `n_bits=4` compile, no retries; frontier
+  sweep `n_bits ∈ {2,3,4,5,6,8}`) vs HESurrogate (`FHESurrogateSearch` with
+  `FHEScoringPipeline(simulate=True)`, `n_bits 2–8`, `p_error 1e-4–1e-1`, budget
+  `max_bit_width=24`, `max_bootstrap_count=128`); 20 trials × 3 folds per dataset/arm,
+  identical splits/folds (split seed `20260101 + 10·i`), sealed 30 % test, 5-row × 2-keygen
+  simulate-vs-execute divergence, Pareto pairs on dev-CV score vs latency proxy/bit
+  width/PBS/serialized key bytes, descriptive bootstrap CI (10,000, seed 20261101), no
+  significance claims. Fast test `tests/test_honest_benchmark_protocol.py` (5 tests) pins
+  the hash, fingerprints and equal-budget fields. Note the environment pin is
+  `torch==2.3.1+cpu`; `--check` warns (not fails) on a different local build of the same
+  base version. Suite: 519 fast / 16 gating Tier-2 + 2 experimental / 537 collected /
+  86 Vitest.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

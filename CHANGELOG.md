@@ -4,6 +4,19 @@ All notable changes to HESurrogate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added — Honest FHE Benchmark protocol (G2.1)
+
+- `benchmarks/DESIGN.md` — frozen pre-registered protocol v1.0.0 (`protocol_sha256`
+  `a599c907…eb3262`): 8 offline tabular datasets (4 classification, 4 regression), two
+  equal-budget arms (plaintext AutoML → post-hoc quantisation/compilation vs
+  simulation-scored `FHESurrogateSearch`), sealed splits, simulation-vs-execution divergence,
+  Pareto-frontier definitions and a descriptive statistical plan.
+- `benchmarks/honest_benchmark.py` — single-command reproducibility
+  (`--protocol`, `--check`) with pinned dataset/split fingerprints and environment pins;
+  pinned by `tests/test_honest_benchmark_protocol.py`.
+
 ## [0.1.0] — 2026-12-26
 
 First public release of the **library** on PyPI and the `linux/amd64` runtime image on

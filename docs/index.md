@@ -145,7 +145,7 @@ task: {doc}`migration-from-sksurrogate`.
 | {doc}`guides/hybrid-models` | hybrid pipelines: per-segment circuits, `.hybridbundle`, client loading, runtime and key policy |
 | {doc}`guides/explainability` | simulated explainability, sensitivity, conformal intervals, fidelity reports |
 | {doc}`guides/interoperability` | MLIR/Rust export and the TFHE-rs version gate (experimental, non-gating) |
-| {doc}`guides/examples-and-benchmarks` | example notebooks, benchmark suite and building the docs |
+| {doc}`guides/examples-and-benchmarks` | example notebooks, benchmark suite, Honest FHE Benchmark protocol, building the docs |
 | {doc}`federation-design` | federation F0–F6: trust model, `.modelcard` import, aggregation + one-shot DP, client CLI, serving measurements, gaps |
 | {doc}`api-design` | control plane + serving plane layers, client workflow, measurements, gaps |
 | {doc}`guides/cohort-eda` | how to compare, link and report on multiple datasets (API + Web UI), method contracts and interpretation caveats |

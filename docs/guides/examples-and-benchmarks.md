@@ -37,7 +37,27 @@ env -u PYTHONPATH ./.venv/bin/python benchmarks/p8_suite.py
 ```
 
 Other snapshots in `benchmarks/` cover the API flow, explainability, federation and the
-hybrid runtime, each with its generator script.
+hybrid runtime, each with a generator script.
+
+## Honest FHE Benchmark (pre-registered protocol)
+
+[`benchmarks/DESIGN.md`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/DESIGN.md)
+is the frozen pre-registered protocol (v1.0.0) for the Honest FHE Benchmark: eight offline
+tabular datasets (4 classification, 4 regression), two equal-budget arms — Baseline (plaintext
+AutoML then post-hoc quantisation/compilation) and HESurrogate (simulation-scored
+`FHESurrogateSearch` with circuit-profile budgets) — sealed held-out splits, simulation vs
+encrypted-execution divergence, Pareto-frontier definitions and a descriptive statistical
+plan. The machine-readable source of truth is `benchmarks/honest_benchmark.py`; reproduce or
+validate the frozen protocol from the repository root:
+
+```bash
+env -u PYTHONPATH ./.venv/bin/python benchmarks/honest_benchmark.py --protocol --compact
+env -u PYTHONPATH ./.venv/bin/python benchmarks/honest_benchmark.py --check
+```
+
+The `protocol_sha256`, dataset fingerprints and split fingerprints are pinned in
+`tests/test_honest_benchmark_protocol.py`; edits to the protocol are append-only in the
+`Deviations` log of `DESIGN.md`.
 
 ## What to watch for
 
