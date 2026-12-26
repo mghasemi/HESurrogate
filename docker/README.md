@@ -61,12 +61,14 @@ in `.github/workflows/docker.yml` runs on pushes to `main` (version + `latest`) 
 tags (git tag + version + `latest`), after the in-image Tier-1/Tier-2 smoke tests, using
 the `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` repository secrets.
 
-**Measured 2026-12-26:** `mghasemi/hesurrogate:0.1.0.dev0` and `:latest` point at manifest
-`sha256:d3e3dbe04dc80836122e8306921c99ec0d5a62a03539045038a88c1c739b8721` — architecture
-`amd64/linux`, 969,765,579 B compressed (3.73 GB on disk), `hesurrogate 0.1.0.dev0` +
+**Measured 2026-12-26** (Docker workflow run `51909114087`, jobs `build-and-test` +
+`publish` both green): `mghasemi/hesurrogate:0.1.0.dev0` and `:latest` point at manifest
+`sha256:55458b50e68e7a3ea89104e7d12600d27562c42e928018479fb15cf9df0bffc0` — architecture
+`amd64/linux`, 969,778,053 B compressed (3.73 GB on disk), `hesurrogate 0.1.0.dev0` +
 `concrete-ml 1.9.0` + `concrete-python 2.10.0`; container uid 10001; `/api/ready` 200
 (`status: ready`, `storage_writable: true`, `compiler_linker: true`), `/` 200 (562 B SPA),
-`/api/health` 200; compose `--profile prod up -d` reported `healthy`.
+`/api/health` 200; compose `--profile prod up -d` reported `healthy`. Both tags move on
+every `main` push; pin a digest or a `vX.Y.Z` tag for a fixed artifact.
 
 ### macOS Apple Silicon (arm64 host, amd64 image)
 

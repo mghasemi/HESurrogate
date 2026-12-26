@@ -592,8 +592,9 @@ the Docs.
   Vitest 76/12 → **86/14**; fast 506, Tier-2 17, collected 523.
 - **Gradual plan (G-codes, v0.1.0 → v0.3.0) — G1.1 complete.** Published public Docker Hub
   image `mghasemi/hesurrogate`: single `linux/amd64` manifest
-  `sha256:d3e3dbe04dc80836122e8306921c99ec0d5a62a03539045038a88c1c739b8721`, tags
-  `0.1.0.dev0` + `latest`, 969,765,579 B compressed (3.73 GB on disk). In-container smoke:
+  `sha256:55458b50e68e7a3ea89104e7d12600d27562c42e928018479fb15cf9df0bffc0` (CI run
+  `51909114087`, jobs `build-and-test` + `publish` green), tags `0.1.0.dev0` + `latest`,
+  969,778,053 B compressed (3.73 GB on disk). In-container smoke:
   `hesurrogate 0.1.0.dev0` / `concrete-ml 1.9.0` / `concrete-python 2.10.0`, uid 10001,
   `/api/ready` 200 (`status: ready`, `compiler_linker: true`), `/` 200 (562 B SPA),
   `/api/health` 200, compose `--profile prod up -d` healthy. Compose references the
