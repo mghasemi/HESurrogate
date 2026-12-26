@@ -5,7 +5,7 @@
 
 Protocol v1.0.1 (`protocol_sha256` `9d8c55eb3f3e71d2a3ed09828d234482b167e083db17fdd5cc5454aa429036d1`), measured 2026-12-26 on `Linux/x86_64` with `3.11.15`. Pinned stack: concrete-ml 1.9.0, concrete-python 2.10.0, numpy 1.26.4, scikit-learn 1.5.0, pandas 2.0.3, xgboost 1.6.2, torch 2.3.1+cpu, SKSurrogate 0.8.2. Every number names the mode that produced it: `float` (unquantised reference), `clear` (quantised graph, FHE disabled), `simulate` (`fhe="simulate"` compiled-circuit replay) or `execute` (encrypted client/server round trip).
 
-Protocol pre-registration: [`benchmarks/DESIGN.md`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/DESIGN.md). A citable Zenodo DOI accompanies the archived release artifacts; raw measurements are in [`benchmarks/honest_benchmark.json`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/honest_benchmark.json).
+Protocol pre-registration: [`benchmarks/DESIGN.md`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/DESIGN.md). A citable Zenodo DOI accompanies the archived release artifacts. Raw measurements are in [`benchmarks/honest_benchmark.json`](https://github.com/mghasemi/HESurrogate/blob/main/benchmarks/honest_benchmark.json).
 
 ## Headline (primary endpoint)
 
@@ -150,4 +150,4 @@ Latency in the frontier is `latency_ms_proxy` (simulated `fhe="simulate"` wall c
 - **Hyperparameter budget.** 20 trials per dataset per arm (5 per model family) × 3 folds; 4 model families per task; see `DESIGN.md` §5.
 - **Failures are results.** Any compile, bundle or execution failure is recorded above and in the JSON, never dropped.
 
-- **Archive.** Raw results, scripts and environment manifests accompany the archived release with a Zenodo DOI (added in the archive step).
+- **Archive.** Raw results, scripts and environment manifests accompany the archived release artifacts with a citable Zenodo DOI.

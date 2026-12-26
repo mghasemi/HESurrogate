@@ -105,5 +105,8 @@ Thumbs.db
 .vscode/
 *.swp
 
+# ---- Local archive staging output (built by benchmarks/archive_honest_benchmark.py) ----
+benchmarks/archive/
+
 # ---- Local agent workspace (plans, scratch) ----
 .hermes/
