@@ -81,9 +81,9 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-25, measured on the dev host): **509** fast-tier tests
+Current suite size (2026-12-26, measured on the dev host): **512** fast-tier tests
 (`pytest -m "not fhe_compile and not fhe_execute"`), **18** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **527** collected; plus **86** Vitest tests (14 files) in `webui/`.
+(`fhe_compile`/`fhe_execute`), **530** collected; plus **86** Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 

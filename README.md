@@ -12,6 +12,7 @@
 [![CI](https://github.com/mghasemi/HESurrogate/actions/workflows/ci.yml/badge.svg)](https://github.com/mghasemi/HESurrogate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](pyproject.toml)
+[![PyPI](https://img.shields.io/pypi/v/hesurrogate.svg)](https://pypi.org/project/hesurrogate/)
 [![Concrete ML 1.9.0](https://img.shields.io/badge/concrete--ml-1.9.0-informational)](https://github.com/zama-ai/concrete-ml)
 
 **Product page:** <https://sksurrogate.com/hesurrogate/> · **Documentation:** <https://hesurrogate.readthedocs.io/en/latest/>
@@ -26,9 +27,10 @@ models that can be compiled to **Fully Homomorphic Encryption** circuits with Za
 [Concrete](https://github.com/zama-ai/concrete) / [Concrete ML](https://github.com/zama-ai/concrete-ml)
 stack.
 
-> **Status: Phases 0–8 and Federation F0–F6 delivered.** The library (search, compilation,
-> bundles, explainability, serving runtime, hybrid runtime), the FastAPI control plane (`api/`),
-> the React/Vite Web UI (`webui/`, including the Federation page), the MCP server and the
+> **Status: v0.1.0 released** (PyPI `hesurrogate==0.1.0`, Docker Hub `mghasemi/hesurrogate`).
+> Phases 0–8 and Federation F0–F6 delivered: the library (search, compilation, bundles,
+> explainability, serving runtime, hybrid runtime), the FastAPI control plane (`api/`), the
+> React/Vite Web UI (`webui/`, including the Federation page), the MCP server and the
 > multi-client federation layer (restricted `.modelcard` import, plaintext aggregation with
 > optional one-shot Gaussian DP, client CLI, evaluation-key caching, benchmark snapshot) are
 > implemented and tested. Published documentation:
@@ -54,8 +56,16 @@ general retraining, heterogeneous stacking ensembles, and recursive encrypted fo
 
 ## Quick start
 
-HESurrogate is currently installed from source (there is no PyPI release yet). CPython 3.11 is
-the reference interpreter: `concrete-ml 1.9.0` requires `>=3.8.1,<3.13`.
+HESurrogate is published on PyPI (`hesurrogate` 0.1.0) and as a `linux/amd64` Docker image
+(`mghasemi/hesurrogate`). CPython 3.11 is the reference interpreter: `concrete-ml 1.9.0`
+requires `>=3.8.1,<3.13`.
+
+```bash
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python hesurrogate==0.1.0
+```
+
+For development, install from a source checkout instead:
 
 ```bash
 git clone https://github.com/mghasemi/HESurrogate.git

@@ -107,6 +107,26 @@ promote(..., "archived", allow_cross_architecture=True)
                                              → record moves; recorded target still says arm64
 ```
 
+## Frozen contract (v0.1.0)
+
+As of `hesurrogate 0.1.0` the split-bundle contract below is frozen for 0.1.x. It is pinned
+by `tests/bundle/test_contract_v010.py`: changing a value is a contract change and requires a
+bundle-format or release version bump in the same commit.
+
+| Element | Frozen value |
+| :--- | :--- |
+| package version | `0.1.0` |
+| directory contents | `preprocessor.joblib`, `quantized_model.joblib`, `client.zip`, `server.zip`, `<name>.hebundle.manifest.json` (plus optional `rust/` when `rust_export=True`) |
+| `ARTIFACT_ROLES` | `preprocessor.joblib` → `client-preprocessor+feature-schema`; `quantized_model.joblib` → `server-estimator-state (re-compilation source)`; `client.zip` → `client-cryptographic-and-quantisation-specs`; `server.zip` → `server-compiled-circuit` |
+| manifest `schema_version` | `2` (SKSurrogate schema v2) |
+| `configuration.bundle_format_version` | `1` (`BUNDLE_FORMAT_VERSION`) |
+| `configuration.fhe.ciphertext_format` | `"concrete"` (TFHE-rs is refused at save time) |
+| `configuration.fhe.target` | exactly `os`, `arch`, `device`, `python`, `concrete_python` |
+| `artifacts[]` entry | exactly `path`, `role` (matches `ARTIFACT_ROLES[path]`), `sha256` (64 hex), `bytes` |
+| manifest digest | `manifest_digest` at the top level; `verify_he_bundle` recomputes it |
+| client/server boundary | `preprocessor.joblib` + `client.zip` client-side; `server.zip` server-side; `quantized_model.joblib` development/re-compilation only (never sent to the server) |
+| verification | fail-closed: any byte/size/manifest mismatch raises `HEBundleIntegrityError` |
+
 ## MLflow adapter
 
 `export_mlflow_he()` (in `hesurrogate.bundle.mlflow_adapter`, optional extra `hesurrogate[mlflow]`)

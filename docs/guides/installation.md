@@ -16,6 +16,18 @@ described here before anything else will work.
 The system Python on a typical modern machine (3.12/3.13/3.14) is too new for
 `concrete-ml` 1.9. Use a dedicated Python 3.11 interpreter.
 
+## Install from PyPI
+
+```bash
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python hesurrogate==0.1.0
+```
+
+Optional extras: `hesurrogate[extras]` (sensitivity analysis, plots, encoders),
+`hesurrogate[api]` (FastAPI control plane), `hesurrogate[mcp]`, `hesurrogate[mlflow]`.
+The wheel ships the `hesurrogate` library and `hesurrogate_mcp`; the `api/` control plane and
+`webui/` SPA are repository host applications, not packaged in the wheel.
+
 ## Create the environment
 
 ```bash
