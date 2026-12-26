@@ -1,8 +1,10 @@
 name: Docker images
 
-# Builds and smoke-tests the HESurrogate images. No registry push: the repository
-# has no published image yet, and a push without a registry secret would be a
-# fake green.
+# Builds and smoke-tests the HESurrogate images, then publishes the linux/amd64 runtime
+# image to Docker Hub (mghasemi/hesurrogate) on pushes to main (version + latest) and on
+# v* tags (git tag + version + latest). Publishing needs the DOCKERHUB_USERNAME and
+# DOCKERHUB_TOKEN repository secrets; a fork without them fails the login step loudly
+# instead of silently skipping the push.
 #
 # Why no `--platform linux/arm64` job — measured 2026-12-21:
 #   * concrete-python 2.10.0 publishes no Linux aarch64 wheel (x86_64 manylinux_2_28 only),
@@ -13,9 +15,26 @@ name: Docker images
 on:
   push:
     branches: [main]
-    paths: ["docker/**", ".dockerignore", "requirements*.txt", "pyproject.toml", "webui/**"]
+    tags: ["v*"]
+    # Path filters are not evaluated for tag pushes, so release tags always run this.
+    # The workflow file itself is listed so edits trigger a build/publish check.
+    paths:
+      - "docker/**"
+      - "docker-compose.yml"
+      - ".github/workflows/docker.yml"
+      - ".dockerignore"
+      - "requirements*.txt"
+      - "pyproject.toml"
+      - "webui/**"
   pull_request:
-    paths: ["docker/**", ".dockerignore", "requirements*.txt", "pyproject.toml", "webui/**"]
+    paths:
+      - "docker/**"
+      - "docker-compose.yml"
+      - ".github/workflows/docker.yml"
+      - ".dockerignore"
+      - "requirements*.txt"
+      - "pyproject.toml"
+      - "webui/**"
   workflow_dispatch:
 
 concurrency:
@@ -94,3 +113,52 @@ jobs:
 
       - name: Tier 2 in image (runtime)
         run: docker run --rm -e OMP_NUM_THREADS=4 hesurrogate:ci-tools pytest tests/runtime -m fhe_execute -q -o addopts=""
+
+  publish:
+    # Docker Hub: mghasemi/hesurrogate (linux/amd64 only — arm64 stays upstream-blocked,
+    # see docker/README.md). Runs only after the image has passed the smoke tests above.
+    needs: build-and-test
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve image tags
+        id: tags
+        run: |
+          VERSION=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('hesurrogate/__init__.py').read()).group(1))")
+          TAGS="mghasemi/hesurrogate:${VERSION}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAGS="${TAGS},mghasemi/hesurrogate:${GITHUB_REF_NAME}"
+          fi
+          TAGS="${TAGS},mghasemi/hesurrogate:latest"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Publish linux/amd64 runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: runtime
+          platforms: linux/amd64
+          # Single-manifest push: the Docker Hub tag must report architecture amd64 and
+          # no attestation manifest list that older clients/architecture gates misread.
+          provenance: false
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=hesurrogate
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+            org.opencontainers.image.source=https://github.com/mghasemi/HESurrogate
+          cache-from: type=gha,scope=runtime
+          cache-to: type=gha,mode=max,scope=runtime

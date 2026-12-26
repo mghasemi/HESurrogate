@@ -29,6 +29,61 @@ docker compose -f docker/docker-compose.yml --profile tools run --rm hesurrogate
 one-shot smoke and pytest services so `up` never launches the test suite. `webui-dev` mounts
 `../webui` into a `node:22-bookworm-slim` container with a named `node_modules` volume,
 runs `npm run dev -- --host 0.0.0.0`, and proxies `/api` to `http://hesurrogate-api:8013`.
+The compose file also exists as `../docker-compose.yml`, so `docker compose --profile prod
+up -d` works from the repository root without `-f`.
+
+## Published image (Docker Hub)
+
+The `runtime` target is published as `mghasemi/hesurrogate` — a single `linux/amd64`
+manifest (no arm64, see below).
+
+| Tag | Meaning |
+| :--- | :--- |
+| `latest` | newest build from `main` / release tags |
+| `0.1.0.dev0` | `hesurrogate.__version__` of the build |
+| `vX.Y.Z` | git release tag (published when the tag is pushed) |
+
+```bash
+# one command: control plane + serving plane + Web UI on :8013, state in a named volume
+docker run -d --name hesurrogate -p 8013:8013 -v hesurrogate-data:/data \
+  mghasemi/hesurrogate:latest
+curl -fsS http://localhost:8013/api/ready
+
+# or compose from the repository root: pulls the published image (builds when absent)
+docker compose --profile prod up -d
+# pin a version:
+HESURROGATE_TAG=0.1.0.dev0 docker compose --profile prod up -d
+```
+
+`docker compose pull hesurrogate-api` fetches the published image; `up` with both `build`
+and `image` set builds the checkout when the image is not present locally. The publish job
+in `.github/workflows/docker.yml` runs on pushes to `main` (version + `latest`) and on `v*`
+tags (git tag + version + `latest`), after the in-image Tier-1/Tier-2 smoke tests, using
+the `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` repository secrets.
+
+**Measured 2026-12-26:** `mghasemi/hesurrogate:0.1.0.dev0` and `:latest` point at manifest
+`sha256:d3e3dbe04dc80836122e8306921c99ec0d5a62a03539045038a88c1c739b8721` — architecture
+`amd64/linux`, 969,765,579 B compressed (3.73 GB on disk), `hesurrogate 0.1.0.dev0` +
+`concrete-ml 1.9.0` + `concrete-python 2.10.0`; container uid 10001; `/api/ready` 200
+(`status: ready`, `storage_writable: true`, `compiler_linker: true`), `/` 200 (562 B SPA),
+`/api/health` 200; compose `--profile prod up -d` reported `healthy`.
+
+### macOS Apple Silicon (arm64 host, amd64 image)
+
+Native `linux/arm64` remains blocked (below). The published image is `linux/amd64` only and
+runs on Apple Silicon through x86-64 emulation:
+
+- **Docker Desktop:** enable *Settings → General → "Use Rosetta for x86_64/amd64 emulation
+  on Apple Silicon"* (Rosetta 2 installed). Without it, Docker falls back to QEMU, which is
+  much slower on `concrete`'s CPU-bound MLIR/PBS code.
+- **CLI:** pass the platform explicitly so a pull cannot resolve a wrong-arch manifest:
+  `docker run --platform linux/amd64 -p 8013:8013 -v hesurrogate-data:/data mghasemi/hesurrogate:latest`.
+  For compose: `DOCKER_DEFAULT_PLATFORM=linux/amd64 docker compose --profile prod up -d`.
+- **Colima/Lima:** create the VM with `--vm-type vz --vz-rosetta`, or accept QEMU.
+- **Performance caveat:** compilation and encrypted inference are markedly slower under
+  translation (PBS is CPU-bound); run benchmarks on an amd64 Linux host. A `server.zip`
+  compiled under emulation is still an `amd64` artifact and its manifest records
+  `os: linux`, `arch: amd64`.
 
 ### Measured Web UI packaging (2026-12-22)
 
@@ -36,7 +91,7 @@ runs `npm run dev -- --host 0.0.0.0`, and proxies `/api` to `http://hesurrogate-
 | :--- | :--- |
 | `--profile prod up` | `/api/ready` 200; `/` 200 (562 B, SPA title `HESurrogate Control Plane`); `/datasets` returns the same SPA index; JS asset 200; uid **10001**; healthcheck **healthy**; image **3.72 GB** |
 | `--profile dev up` | Vite **8.4.5** ready in **113 ms** (npm ci: 142 packages in 8 s); `/@vite/client` 200; `/src/main.tsx` transformed 200; `/api/health` through the proxy 200; HMR log `page reload src/main.tsx` after editing a source file |
-| Runtime smoke | `docker run --rm hesurrogate:api` → `hesurrogate 0.1.0.dev0 ready`; `hesurrogate:dev-tools` still builds |
+| Runtime smoke | `docker run --rm mghasemi/hesurrogate:latest` → `hesurrogate 0.1.0.dev0 ready`; `hesurrogate:dev-tools` still builds |
 
 ## Platform support (measured 2026-12-21, not assumed)
 

@@ -46,7 +46,10 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
       target: runtime
-    image: hesurrogate:api
+    # Published linux/amd64 image (Docker Hub). `docker compose pull` fetches it; `up`
+    # builds from the checkout when no local image exists. Override with
+    # HESURROGATE_IMAGE=mghasemi/hesurrogate:0.1.0.dev0 or HESURROGATE_TAG=v0.1.0.
+    image: ${HESURROGATE_IMAGE:-mghasemi/hesurrogate:${HESURROGATE_TAG:-latest}}
     environment:
       OMP_NUM_THREADS: "1"
       HESURROGATE_API_HOME: /data

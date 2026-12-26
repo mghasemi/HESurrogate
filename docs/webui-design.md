@@ -990,7 +990,7 @@ Vite dev server and `--profile prod` serves the compiled SPA from the runtime im
 | E2E client/console | keygen **1.63 s**, public evaluation key **33,520,536 B**, payloads **360 B × 2**, encrypted result **66,137 B**, decrypted labels **`[0, 1]`** equal to the calibration reference |
 | `docker compose --profile prod up` | `/api/ready` 200; `/` 200 (562 B, `<title>HESurrogate Control Plane</title>`); `/datasets` returns the same SPA index; JS asset 200; container uid **10001**, healthcheck **healthy**; image **3.72 GB** |
 | `docker compose --profile dev up` | Vite **8.4.5** ready in **113 ms** (`npm ci`: 142 packages in 8 s); `/` 200 with `/@vite/client`; `/src/main.tsx` transformed 200; `/api/health` via the Vite proxy 200; HMR log `page reload src/main.tsx` after a source edit |
-| Runtime image smoke | `docker run --rm hesurrogate:api` → `hesurrogate 0.1.0.dev0 ready`; `hesurrogate:dev-tools` target still builds |
+| Runtime image smoke | `docker run --rm mghasemi/hesurrogate:latest` → `hesurrogate 0.1.0.dev0 ready`; `hesurrogate:dev-tools` target still builds |
 
 ### Deliberate non-goals for P8
 

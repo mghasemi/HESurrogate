@@ -1,0 +1,10 @@
+# Repository-root entry point so the documented one-command UX works from the checkout:
+#   docker compose --profile prod up -d     # UI + API on :8013 (published image, built if absent)
+#   docker compose --profile dev up         # API :8013 + hot-reload Vite on :5174
+#   docker compose --profile tools build    # runtime + dev/test images
+#
+# The services live in docker/docker-compose.yml (canonical definition, build context = ..);
+# this file only includes it. Relative paths inside the included file resolve against
+# docker/, so the build context stays the repository root either way.
+include:
+  - docker/docker-compose.yml

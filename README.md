@@ -172,6 +172,8 @@ uv pip install --python .venv/bin/python -r requirements-api.txt
 env -u PYTHONPATH ./.venv/bin/python -m uvicorn api.main:create_app --factory --port 8013
 # or the whole stack, with a /data volume and readiness healthcheck:
 docker compose -f docker/docker-compose.yml up hesurrogate-api
+# or the published linux/amd64 image (Web UI + API + serving on :8013):
+docker run -d --name hesurrogate -p 8013:8013 -v hesurrogate-data:/data mghasemi/hesurrogate:latest
 ```
 
 State lives under one root (`HESURROGATE_API_HOME`, default `./var/hesurrogate-api`):

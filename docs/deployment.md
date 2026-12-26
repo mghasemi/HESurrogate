@@ -75,6 +75,9 @@ the client.
 # control plane + serving plane in one process (what this project ships)
 uvicorn api.main:create_app --factory --port 8013          # alias: create_control_plane
 # docker compose -f docker/docker-compose.yml up hesurrogate-api   (/data volume, 1 worker)
+# docker run -d -p 8013:8013 -v hesurrogate-data:/data mghasemi/hesurrogate:latest
+#   (published linux/amd64 image: Web UI + API + serving on :8013; compose from repo root:
+#    docker compose --profile prod up -d)
 
 # serving plane only, from a registry of bundles (stateless, multi-worker OK)
 HESURROGATE_REGISTRY_ROOT=/srv/hesurrogate/registry \

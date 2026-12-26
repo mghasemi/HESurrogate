@@ -82,6 +82,22 @@ Build and run the full stack with the compose file:
 docker compose -f docker/docker-compose.yml up hesurrogate-api
 ```
 
+Or use the published `linux/amd64` image (Docker Hub `mghasemi/hesurrogate`, state in the
+`hesurrogate-data` volume, control plane + serving plane + Web UI on :8013):
+
+```bash
+docker run -d --name hesurrogate -p 8013:8013 -v hesurrogate-data:/data mghasemi/hesurrogate:latest
+curl -fsS http://localhost:8013/api/ready
+
+# compose from the repository root; pulls the published image (builds if absent)
+docker compose --profile prod up -d
+```
+
+On macOS Apple Silicon the image runs under Rosetta/QEMU emulation (`--platform
+linux/amd64`, Docker Desktop's Rosetta setting); native arm64 is blocked upstream, and
+compilation/encrypted inference is much slower under translation. Details and tags:
+`docker/README.md`.
+
 ## Platform and architecture
 
 `concrete-python` publishes `manylinux_2_28` **x86_64** wheels only on Linux (macOS also has

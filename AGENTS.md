@@ -590,6 +590,20 @@ the Docs.
   `.json` + `.md` with aggregation-by-strategy, DP overhead, compile/keygen/predict, two-client
   serving, key-load share and 3 failed-row recordings; import records add `schema_sha256`.
   Vitest 76/12 → **86/14**; fast 506, Tier-2 17, collected 523.
+- **Gradual plan (G-codes, v0.1.0 → v0.3.0) — G1.1 complete.** Published public Docker Hub
+  image `mghasemi/hesurrogate`: single `linux/amd64` manifest
+  `sha256:d3e3dbe04dc80836122e8306921c99ec0d5a62a03539045038a88c1c739b8721`, tags
+  `0.1.0.dev0` + `latest`, 969,765,579 B compressed (3.73 GB on disk). In-container smoke:
+  `hesurrogate 0.1.0.dev0` / `concrete-ml 1.9.0` / `concrete-python 2.10.0`, uid 10001,
+  `/api/ready` 200 (`status: ready`, `compiler_linker: true`), `/` 200 (562 B SPA),
+  `/api/health` 200, compose `--profile prod up -d` healthy. Compose references the
+  published image (`HESURROGATE_IMAGE` / `HESURROGATE_TAG`, build fallback), a root
+  `docker-compose.yml` includes `docker/docker-compose.yml` so `--profile prod up -d`
+  works from the checkout root, and `.github/workflows/docker.yml` has a `publish` job on
+  `main` (version + `latest`) and `v*` tags (tag + version + `latest`) with
+  `provenance: false` after the in-image smoke/Tier-2 tests (`DOCKERHUB_USERNAME` /
+  `DOCKERHUB_TOKEN` repo secrets set). Apple Silicon Rosetta/QEMU guidance added to
+  `docker/README.md` and `docs/guides/installation.md`; native arm64 remains upstream-blocked.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
