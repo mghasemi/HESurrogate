@@ -1,10 +1,10 @@
 name: Docker images
 
 # Builds and smoke-tests the HESurrogate images, then publishes the linux/amd64 runtime
-# image to Docker Hub (mghasemi/hesurrogate) on pushes to main (version + latest) and on
-# v* tags (git tag + version + latest). Publishing needs the DOCKERHUB_USERNAME and
-# DOCKERHUB_TOKEN repository secrets; a fork without them fails the login step loudly
-# instead of silently skipping the push.
+# image to Docker Hub (mghasemi/hesurrogate): main pushes move `latest` only; v* tags push
+# the git tag + package version + `latest`, so a released version tag is immutable.
+# Publishing needs the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN repository secrets; a fork
+# without them fails the login step loudly instead of silently skipping the push.
 #
 # Why no `--platform linux/arm64` job — measured 2026-12-21:
 #   * concrete-python 2.10.0 publishes no Linux aarch64 wheel (x86_64 manylinux_2_28 only),
@@ -128,11 +128,13 @@ jobs:
         id: tags
         run: |
           VERSION=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('hesurrogate/__init__.py').read()).group(1))")
-          TAGS="mghasemi/hesurrogate:${VERSION}"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            TAGS="${TAGS},mghasemi/hesurrogate:${GITHUB_REF_NAME}"
+            # Release: immutable version tag + git tag + latest.
+            TAGS="mghasemi/hesurrogate:${VERSION},mghasemi/hesurrogate:${GITHUB_REF_NAME},mghasemi/hesurrogate:latest"
+          else
+            # main: move only latest, never re-point an already-released version tag.
+            TAGS="mghasemi/hesurrogate:latest"
           fi
-          TAGS="${TAGS},mghasemi/hesurrogate:latest"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
 

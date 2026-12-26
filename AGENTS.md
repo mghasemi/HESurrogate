@@ -640,7 +640,9 @@ the Docs.
   `continue-on-error: true` `experimental-interop` job; docs/README/index/deployment/
   bundles guide/CHANGELOG label both gates experimental. Fast tier
   `tests/test_interop_gate.py` (2 tests) pins the status block and markers. Suite now
-  514 fast / 16 gating Tier-2 + 2 experimental / 532 collected / 86 Vitest.
+  514 fast / 16 gating Tier-2 + 2 experimental / 532 collected / 86 Vitest. Follow-up fix:
+  the Docker publish job now moves `latest` on `main` and pushes version tags only on `v*`
+  (previously `main` also re-pushed the package version tag, which would re-point `0.1.0`).
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

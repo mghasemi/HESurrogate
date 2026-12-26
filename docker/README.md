@@ -39,9 +39,9 @@ manifest (no arm64, see below).
 
 | Tag | Meaning |
 | :--- | :--- |
-| `latest` | newest build from `main` / release tags |
-| `0.1.0` | `hesurrogate.__version__` of the release build |
-| `v0.1.0` | git release tag |
+| `latest` | newest build from `main` / release tags (moves on every `main` push) |
+| `0.1.0` | immutable release build (pushed only by the `v0.1.0` tag workflow) |
+| `v0.1.0` | git release tag (immutable) |
 | `0.1.0.dev0` | pre-release dev build (kept for earlier pins) |
 
 ```bash
@@ -58,9 +58,10 @@ HESURROGATE_TAG=0.1.0.dev0 docker compose --profile prod up -d
 
 `docker compose pull hesurrogate-api` fetches the published image; `up` with both `build`
 and `image` set builds the checkout when the image is not present locally. The publish job
-in `.github/workflows/docker.yml` runs on pushes to `main` (version + `latest`) and on `v*`
-tags (git tag + version + `latest`), after the in-image Tier-1/Tier-2 smoke tests, using
-the `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` repository secrets.
+in `.github/workflows/docker.yml` moves `latest` on pushes to `main` and publishes git tag
++ version + `latest` on `v*` tags (release version tags are never re-pointed by later
+`main` commits), after the in-image Tier-1/Tier-2 smoke tests, using the
+`DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` repository secrets.
 
 **Measured 2026-12-26** (v0.1.0 release): `mghasemi/hesurrogate:0.1.0`, `:v0.1.0` and
 `:latest` point at manifest
@@ -72,8 +73,10 @@ The pre-release tags `0.1.0.dev0`/`latest` earlier resolved to
 run `51909114087`). Smoke of the same image content: `hesurrogate 0.1.0` +
 `concrete-ml 1.9.0` + `concrete-python 2.10.0`; container uid 10001; `/api/ready` 200
 (`status: ready`, `storage_writable: true`, `compiler_linker: true`), `/` 200 (562 B SPA),
-`/api/health` 200; compose `--profile prod up -d` reported `healthy`. `latest` and the
-version tag move on every `main` push; pin a digest or a `vX.Y.Z` tag for a fixed artifact.
+`/api/health` 200; compose `--profile prod up -d` reported `healthy`. Note: the pre-fix
+workflow also pushed the package version on every `main` push, so `0.1.0` was re-pointed
+once to a post-release `main` build (`latest` follows `main`); the workflow now pushes only
+`latest` on `main` and version tags only on `v*`. Pin a digest or `vX.Y.Z` for a fixed artifact.
 
 ### macOS Apple Silicon (arm64 host, amd64 image)
 
