@@ -342,7 +342,9 @@ def _metadata(payload: dict[str, Any], doi: str | None) -> dict[str, Any]:
         ],
     }
     if doi:
-        metadata["doi"] = doi
+        # The reserved DOI is embedded in README.md/environment.json, never in the
+        # metadata payload sent to Zenodo (the API rejects response-only fields).
+        pass
     return metadata
 
 
