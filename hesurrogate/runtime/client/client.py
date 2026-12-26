@@ -31,6 +31,7 @@ from typing import Any
 
 import numpy as np
 
+from hesurrogate.backends import get_backend
 from hesurrogate.bundle.he_bundle import manifest_path, verify_he_bundle
 from hesurrogate.core.split import inputset_fingerprint
 from hesurrogate.runtime.client.guardrails import (
@@ -338,6 +339,7 @@ class HEModelClient:
             seed_error_cls=KeygenSeedError,
         )
         self.key_storage = self._keystore.key_storage
+        self._backend = get_backend("concrete-ml")
         self.on_request = on_request
         self.on_response = on_response
         #: Failures raised by audit hooks. Inference continues; the audit is best-effort.
@@ -381,29 +383,16 @@ class HEModelClient:
     # ----------------------------------------------------------------------- keys
     def _new_cpu_client(self, key_dir: Path) -> Any:
         """Construct a fresh Concrete FHEModelClient pointed at ``key_dir``."""
-        from concrete.ml.deployment import FHEModelClient
+        return self._backend.create_client(self.bundle_dir, key_dir)
 
-        client = FHEModelClient(str(self.bundle_dir), key_dir=str(key_dir))
-        client.load()
-        return client
-
-    @staticmethod
-    def _load_keyset_into_memory(cpu: Any, keygen: dict[str, Any]) -> None:
-        """Load an existing concrete keyset from cache into memory.
+    def _load_keyset_into_memory(self, cpu: Any, keygen: dict[str, Any]) -> None:
+        """Load an existing Concrete keyset from cache into memory.
 
         Concrete derives its cache-directory name from the keygen seeds, so passing
-        the persisted seeds is what makes the decrypted files a cache hit. Falls back
-        to ``generate_private_and_evaluation_keys`` for minimal test doubles.
+        the persisted seeds is what makes the decrypted files a cache hit. The backend
+        falls back to ``generate_private_and_evaluation_keys`` for minimal test doubles.
         """
-        inner = getattr(cpu, "client", None)
-        if inner is not None and hasattr(inner, "keygen"):
-            inner.keygen(
-                force=False,
-                secret_seed=keygen["secret_seed"],
-                encryption_seed=keygen["encryption_seed"],
-            )
-        else:  # pragma: no cover - minimal stubs
-            cpu.generate_private_and_evaluation_keys(force=False)
+        self._backend.load_client_keyset(cpu, keygen)
 
     def _cpu_client(self):
         if self._client is not None:
@@ -422,7 +411,7 @@ class HEModelClient:
             if self._keystore.read_plaintext_meta() is not None:
                 self._load_keyset_into_memory(cpu, self._keystore.plaintext_keygen_info())
             else:  # legacy plaintext keys from concrete's default keygen path
-                cpu.generate_private_and_evaluation_keys(force=False)
+                self._backend.generate_client_keyset(cpu, force=False)
             self._client = cpu
             return cpu
         # Encrypted keystore: decrypt into an ephemeral 0700 directory, load into
@@ -447,7 +436,9 @@ class HEModelClient:
             cpu = self._new_cpu_client(work)
             self._load_keyset_into_memory(cpu, keygen)
             if expected_eval_sha:
-                actual = hashlib.sha256(cpu.get_serialized_evaluation_keys()).hexdigest()
+                actual = hashlib.sha256(
+                    self._backend.serialized_evaluation_keys(cpu)
+                ).hexdigest()
                 if actual != expected_eval_sha:
                     raise KeyStorageError(
                         "the unlocked keyset does not match the stored evaluation-key "
@@ -505,16 +496,15 @@ class HEModelClient:
         cpu = None
         try:
             cpu = self._new_cpu_client(work)
-            inner = getattr(cpu, "client", None)
-            if inner is not None and hasattr(inner, "keygen"):
-                inner.keygen(
-                    force=True,
-                    secret_seed=keygen["secret_seed"],
-                    encryption_seed=keygen["encryption_seed"],
-                )
-            else:  # pragma: no cover - minimal stubs
-                cpu.generate_private_and_evaluation_keys(force=True)
-            eval_sha = hashlib.sha256(cpu.get_serialized_evaluation_keys()).hexdigest()
+            self._backend.generate_client_keyset(
+                cpu,
+                force=True,
+                secret_seed=keygen["secret_seed"],
+                encryption_seed=keygen["encryption_seed"],
+            )
+            eval_sha = hashlib.sha256(
+                self._backend.serialized_evaluation_keys(cpu)
+            ).hexdigest()
             self._keystore.save_encrypted_from_work(
                 work, keygen=keygen, evaluation_key_sha256=eval_sha
             )
@@ -549,15 +539,12 @@ class HEModelClient:
         except OSError:
             pass
         cpu = self._new_cpu_client(self.key_dir)
-        inner = getattr(cpu, "client", None)
-        if inner is not None and hasattr(inner, "keygen"):
-            inner.keygen(
-                force=True,
-                secret_seed=keygen["secret_seed"],
-                encryption_seed=keygen["encryption_seed"],
-            )
-        else:  # pragma: no cover - minimal stubs
-            cpu.generate_private_and_evaluation_keys(force=True)
+        self._backend.generate_client_keyset(
+            cpu,
+            force=True,
+            secret_seed=keygen["secret_seed"],
+            encryption_seed=keygen["encryption_seed"],
+        )
         key_set_id = self._keystore.legacy_key_set_ids()
         if not key_set_id:
             raise KeyStorageError("concrete generated no plaintext keyset directory")
@@ -567,7 +554,7 @@ class HEModelClient:
 
     def evaluation_keys(self) -> bytes:
         """Serialized public evaluation keys for the current key set."""
-        return self._cpu_client().get_serialized_evaluation_keys()
+        return self._backend.serialized_evaluation_keys(self._cpu_client())
 
     def close(self) -> None:
         """Drop cached client state and remove any ephemeral key directories."""
@@ -725,15 +712,10 @@ class HEModelClient:
         client = self._cpu_client()
         payloads: list[bytes] = []
         for index in range(transformed.shape[0]):
-            serialized = client.quantize_encrypt_serialize(transformed[index : index + 1])
-            if isinstance(serialized, tuple):  # pragma: no cover - multi-output circuit
-                if len(serialized) != 1:
-                    raise ClientError(
-                        "this circuit returns several outputs; the HESurrogate wire format "
-                        "carries one ciphertext per row"
-                    )
-                serialized = serialized[0]
-            payloads.append(bytes(serialized))
+            serialized = self._backend.quantize_encrypt(
+                client, transformed[index : index + 1]
+            )
+            payloads.append(serialized)
         request = EncryptedRequest(
             payloads=tuple(payloads),
             evaluation_keys=self.evaluation_keys(),
@@ -796,17 +778,10 @@ class HEModelClient:
             stop = min(start + self.max_rows, n_rows)
             transformed = self.transform(self._chunk(X, start, stop))
             for index in range(transformed.shape[0]):
-                serialized = cpu_client.quantize_encrypt_serialize(
-                    transformed[index : index + 1]
+                serialized = self._backend.quantize_encrypt(
+                    cpu_client, transformed[index : index + 1]
                 )
-                if isinstance(serialized, tuple):  # pragma: no cover - multi-output circuit
-                    if len(serialized) != 1:
-                        raise ClientError(
-                            "this circuit returns several outputs; the HESurrogate wire "
-                            "format carries one ciphertext per row"
-                        )
-                    serialized = serialized[0]
-                payloads.append(bytes(serialized))
+                payloads.append(serialized)
             self._hook(
                 self.on_request,
                 {
@@ -926,9 +901,9 @@ class HEModelClient:
             )
         client = self._cpu_client()
         rows = [
-            np.asarray(
-                client.deserialize_decrypt_dequantize(payload), dtype=np.float64
-            ).reshape(1, -1)
+            np.asarray(self._backend.decrypt_payload(client, payload), dtype=np.float64).reshape(
+                1, -1
+            )
             for payload in payloads
         ]
         stacked = np.vstack(rows)

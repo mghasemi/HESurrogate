@@ -35,6 +35,18 @@ a compiled-concrete wheel.
    hesurrogate.adapters.tfhers
 ```
 
+## Cryptographic backends
+
+```{eval-rst}
+.. autosummary::
+   :toctree: _generated
+   :nosignatures:
+
+   hesurrogate.backends.base
+   hesurrogate.backends.policy
+   hesurrogate.backends.concrete_ml
+```
+
 ## Compiler
 
 ```{eval-rst}

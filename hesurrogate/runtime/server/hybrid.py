@@ -26,12 +26,13 @@ import shutil
 import threading
 import time
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
+
+from hesurrogate.backends.policy import KeyPolicy
 
 __all__ = [
     "HybridRuntime",
@@ -42,13 +43,6 @@ __all__ = [
     "UnknownResourceError",
     "create_hybrid_app",
 ]
-
-#: A PBS-bearing segment's bootstrap keys measured ~248 MB on this stack (Phase 6).
-_DEFAULT_MAX_KEY_BYTES = 512 * 1024 * 1024
-_DEFAULT_MAX_TOTAL_BYTES = 4 * 1024**3
-_DEFAULT_MAX_KEYS = 1024
-_DEFAULT_TTL_SECONDS = 3600.0
-_DEFAULT_MAX_INPUT_BYTES = 16 * 1024 * 1024
 
 
 class HybridRuntimeError(RuntimeError):
@@ -65,25 +59,6 @@ class UnknownKeyError(UnknownResourceError):
 
 class LimitExceededError(HybridRuntimeError):
     """A key or ciphertext exceeds the configured size/count budget."""
-
-
-@dataclass
-class KeyPolicy:
-    """Limits applied to evaluation keys uploaded through ``/add_key``.
-
-    Attributes:
-        ttl_seconds: Age after which a key is swept on the next request.
-        max_key_bytes: Largest single key accepted.
-        max_total_bytes: Largest total key footprint held at any time.
-        max_keys: Largest number of live keys.
-        max_input_bytes: Largest ``model_input`` accepted by ``/compute``.
-    """
-
-    ttl_seconds: float = _DEFAULT_TTL_SECONDS
-    max_key_bytes: int = _DEFAULT_MAX_KEY_BYTES
-    max_total_bytes: int = _DEFAULT_MAX_TOTAL_BYTES
-    max_keys: int = _DEFAULT_MAX_KEYS
-    max_input_bytes: int = _DEFAULT_MAX_INPUT_BYTES
 
 
 class HybridRuntime:

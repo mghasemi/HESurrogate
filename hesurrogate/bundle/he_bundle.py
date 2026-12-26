@@ -45,6 +45,7 @@ from typing import Any
 import joblib
 from SKSurrogate.manifest import ExperimentManifest, build_manifest, sha256_file
 
+from hesurrogate.backends import get_backend
 from hesurrogate.compiler.stage import FHECompilerStage, StageResult
 from hesurrogate.core.objective import circuit_profile
 from hesurrogate.core.split import SplitFHEPipeline
@@ -302,11 +303,11 @@ class HEModelBundle:
 
             export = staging / ".export"
             export.mkdir()
-            from concrete.ml.deployment import FHEModelDev
-
-            FHEModelDev(str(export), model=self.pipeline.fhe_estimator).save()
+            artifacts_written = get_backend("concrete-ml").save_estimator_artifacts(
+                self.pipeline.fhe_estimator, export
+            )
             for name in ("client.zip", "server.zip"):
-                shutil.move(str(export / name), str(staging / name))
+                shutil.move(str(artifacts_written[name]), str(staging / name))
             shutil.rmtree(export)
 
             artifacts = [

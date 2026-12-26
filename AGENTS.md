@@ -81,10 +81,10 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-26, measured on the dev host): **541** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **17**
+Current suite size (2026-12-26, measured on the dev host): **561** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **20**
 release-gating Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus
-**2** `experimental` interop-gate tests (Rust crate build, TFHE-rs abort probe), **560**
+**2** `experimental` interop-gate tests (Rust crate build, TFHE-rs abort probe), **583**
 collected; plus **86** Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
@@ -758,6 +758,21 @@ the Docs.
   `tests/runtime/test_client_key_storage.py` (8 fast + 2 `fhe_execute`) + 1 CLI test; existing
   Tier-2 client/multiclient/API key tests pass. Suite: 550 fast / 19 gating Tier-2 +
   2 experimental / 571 collected / 86 Vitest; ruff and Sphinx `-W` clean.
+- **Gradual plan — G4.1 complete (CryptoBackend + KeyPolicy + ConcreteMLBackend).**
+  New `hesurrogate/backends/` (`base.py`, `policy.py`, `concrete_ml.py`, registry
+  exports): backend-agnostic interface for key generation/serialization, circuit
+  compile/save/load, encrypted evaluation and decryption; optional threshold/DKG,
+  homomorphic add/scale, re-encryption and threshold decryption raise
+  `BackendNotSupportedError` unless implemented. `KeyPolicy` pools backend/format,
+  threshold/participant and serving key-limit fields; `hybrid.KeyPolicy` re-exports it.
+  `ConcreteMLBackend` wraps concrete client/server/keygen/quantise/decrypt/export
+  primitives; serving client/server and `HEModelBundle.save` route Concrete calls
+  through it, keeping `import hesurrogate.backends`, `.runtime.client` and
+  `.runtime.server` free of concrete/torch. Tests: `tests/backends/test_crypto_backends.py`
+  (11 fast + 1 `fhe_execute` end-to-end backend round-trip verified against
+  `fhe="simulate"`). Suite: 561 fast / 20 gating Tier-2 + 2 experimental / 583 collected
+  / 86 Vitest; ruff and Sphinx `-W` clean. Phase 3 parent #1168 closed (G3.1/G3.2 both
+  complete; no G3.3 exists in the plan).
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hesurrogate.backends import get_backend
 from hesurrogate.bundle.he_bundle import (
     manifest_path,
     target_hardware,
@@ -63,11 +64,10 @@ def deserialize_evaluation_keys(serialized: bytes) -> Any:
     Side of the FHE boundary: **server**, public keys only. The result is an opaque
     ``concrete.fhe.EvaluationKeys`` object accepted by ``FHEModelServer.run`` in place of
     the serialized bytes, which lets :class:`HEModelServer` parse the key once per cache
-    lifetime instead of once per payload.
+    lifetime instead of once per payload. Concrete-specific parsing is delegated to
+    :class:`~hesurrogate.backends.concrete_ml.ConcreteMLBackend`.
     """
-    from concrete.fhe import EvaluationKeys
-
-    return EvaluationKeys.deserialize(serialized)
+    return get_backend("concrete-ml").deserialize_evaluation_keys(serialized)
 
 
 def _eval_key_cache_limit_bytes() -> int:
@@ -195,6 +195,7 @@ class HEModelServer:
         self.estimator = configuration.get("estimator")
         self.fhe = dict(configuration.get("fhe") or {})
         self.target = check_target(self.fhe.get("target"), device=device)
+        self._backend = get_backend("concrete-ml")
         self._deployment: Any = None
         self._lock = threading.Lock()
         self._eval_key_cache_limit_bytes = _eval_key_cache_limit_bytes()
@@ -328,12 +329,9 @@ class HEModelServer:
     # ----------------------------------------------------------------- inference
     def _load(self) -> Any:
         if self._deployment is None:
-            from concrete.ml.deployment import FHEModelServer
-
             with self._lock:
                 if self._deployment is None:
-                    server = FHEModelServer(str(self.bundle_dir))
-                    server.load()
+                    server = self._backend.create_server(self.bundle_dir)
                     self._deployment = _Loaded(server=server, mtime=time_of(self.bundle_dir))
         return self._deployment.server
 

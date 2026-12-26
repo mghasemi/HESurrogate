@@ -17,6 +17,13 @@ or the private key.
 | `api/` | control plane (`POST/GET /api/experiments`, registry views, policy) | plaintext |
 | `hesurrogate_mcp/` | MCP tools: local search/fidelity/compile-status/policy tools | operator machine |
 
+The client-specific cryptographic operations — client/server construction, keygen and
+keyset loading, quantised encryption/decryption, evaluation-key deserialization and
+bundle artifact export — are routed through
+`hesurrogate/backends/concrete_ml.py:ConcreteMLBackend`; `import hesurrogate` stays free of
+`concrete`/`torch`. The backend interface and shared `KeyPolicy` are documented in the
+{doc}`backends`.
+
 ## Wire format
 
 The compiled circuit's input is a **single row** (a `(3, 4)` batch is refused by Concrete's

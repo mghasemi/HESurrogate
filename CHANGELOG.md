@@ -6,6 +6,35 @@ All notable changes to HESurrogate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added — Cryptographic backend abstraction and key policy (G4.1)
+
+- **Backend interface** (`hesurrogate/backends/`): `CryptoBackend` ABC with
+  `BackendCapabilities`, `KeyRequest`, `KeyMaterial`, `CompileRequest`,
+  `CompiledCircuit`, `CiphertextBatch`, `BackendError`/`BackendNotSupportedError`/
+  `KeyMaterialError`; optional threshold/DKG/re-encryption/homomorphic methods default to
+  `BackendNotSupportedError`. Backend registry `get_backend` /
+  `HESURROGATE_CRYPTO_BACKEND` / `register_backend` / `available_backends`.
+- **`KeyPolicy`** (`hesurrogate/backends/policy.py`): pooled backend/ciphertext-format,
+  threshold/participant and serving key-limit fields (`ttl_seconds`, `max_key_bytes`,
+  `max_total_bytes`, `max_keys`, `max_input_bytes`); `validate_backend` and
+  `check_key_request` fail early with `KeyPolicyError` or `BackendNotSupportedError`.
+  `hesurrogate.runtime.server.hybrid.KeyPolicy` now re-exports the same class.
+- **`ConcreteMLBackend`** (`hesurrogate/backends/concrete_ml.py`): single-key TFHE
+  implementation covering key generation (client keystore integration), public key
+  material serialization/deserialization, circuit compilation/load/save via
+  `.hebundle`, encrypted evaluation and decryption; advertises threshold, DKG,
+  homomorphic add/scale, re-encryption and encrypted aggregation as unsupported.
+  The serving client/server and bundle export now route Concrete primitives through
+  this backend; `import hesurrogate.backends`, `.runtime.client` and `.runtime.server`
+  still import neither `concrete` nor `torch`.
+- **Tests/docs**: `tests/backends/test_crypto_backends.py` — 11 fast tests (registry,
+  capabilities, policy, key-material schema, circuit compile/save/load, unsupported
+  operations, import boundary) + 1 `fhe_execute` end-to-end backend round-trip
+  (keygen → public serialize/deserialize → encrypt → evaluate → decrypt matches
+  `fhe="simulate"`); new user guide `docs/guides/backends.md`, API reference entries,
+  Google-style docstrings. Suite: 561 fast / 20 gating Tier-2 + 2 experimental /
+  583 collected / 86 Vitest.
+
 ### Added — Honest FHE Benchmark (protocol v1.0.1 + measured results, G2.1–G2.2)
 
 - `benchmarks/DESIGN.md` — frozen pre-registered protocol v1.0.1 (`protocol_sha256`

@@ -24,6 +24,7 @@ guides/fhe-aware-search
 guides/compiling-and-verification
 guides/bundles-and-registry
 guides/serving
+guides/backends
 guides/hybrid-models
 guides/explainability
 guides/interoperability
