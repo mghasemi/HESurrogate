@@ -144,7 +144,7 @@ task: {doc}`migration-from-sksurrogate`.
 | {doc}`guides/serving` | client SDK, FHE server runtime, wire format, control plane, refused workflows |
 | {doc}`guides/hybrid-models` | hybrid pipelines: per-segment circuits, `.hybridbundle`, client loading, runtime and key policy |
 | {doc}`guides/explainability` | simulated explainability, sensitivity, conformal intervals, fidelity reports |
-| {doc}`guides/interoperability` | MLIR/Rust export and the TFHE-rs version gate |
+| {doc}`guides/interoperability` | MLIR/Rust export and the TFHE-rs version gate (experimental, non-gating) |
 | {doc}`guides/examples-and-benchmarks` | example notebooks, benchmark suite and building the docs |
 | {doc}`federation-design` | federation F0–F6: trust model, `.modelcard` import, aggregation + one-shot DP, client CLI, serving measurements, gaps |
 | {doc}`api-design` | control plane + serving plane layers, client workflow, measurements, gaps |

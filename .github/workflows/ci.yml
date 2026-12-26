@@ -58,8 +58,9 @@ jobs:
       - name: Test (Tier 1 — simulate only)
         # The marker expression is the enforcement mechanism for "no compilation in
         # fast CI": anything needing `compile()` or `fhe="execute"` must be marked,
-        # and marked tests never run here.
-        run: pytest -m "not fhe_compile and not fhe_execute" -n auto
+        # and marked tests never run here. `experimental` quarantines the Rust/TFHE-rs
+        # interop gates so upstream blockers cannot fail a release (G1.3).
+        run: pytest -m "not fhe_compile and not fhe_execute and not experimental" -n auto
 
       - name: Verify the FHE boundary contract
         # Cheap guard: importing the package must not drag in concrete/torch. Breaks

@@ -128,7 +128,7 @@ Design choices that are deliberate, not incidental:
 | **Explainability** | simulation-backed permutation importance, PDP/ALE, Sobol/Morris/δ sensitivity, conformal intervals, float-vs-simulated fidelity reports | [`docs/guides/explainability.md`](docs/guides/explainability.md) |
 | **Federation** | restricted `.modelcard` import, plaintext aggregation + opt-in one-shot Gaussian DP, client CLI, `.hepayloads`, evaluation-key caching | [`docs/guides/multi-client.md`](docs/guides/multi-client.md) |
 | **Control plane + Web UI** | FastAPI control plane (datasets/EDA, search jobs, compile, gates, registry, keys, inference, projects), React/Vite SPA, cohort EDA pages | [`docs/api-design.md`](docs/api-design.md) · [`docs/webui-design.md`](docs/webui-design.md) |
-| **Interoperability** | Rust crate export (built + executed against simulation) and the TFHE-rs radix-format gate (compiles; execution blocked upstream) | [`docs/guides/interoperability.md`](docs/guides/interoperability.md) |
+| **Interoperability (experimental, non-gating)** | Rust crate export (built + executed against simulation) and the TFHE-rs radix-format gate (compiles; execution blocked upstream); both carry the `experimental` marker and are excluded from release CI | [`docs/guides/interoperability.md`](docs/guides/interoperability.md) |
 
 ### Running code (important on this machine)
 
@@ -230,7 +230,7 @@ env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs
 | [`docs/guides/serving.md`](docs/guides/serving.md) | client SDK, FHE runtime, wire format, control plane, refused workflows |
 | [`docs/guides/hybrid-models.md`](docs/guides/hybrid-models.md) | hybrid multi-segment models, bundles, runtime and key policy |
 | [`docs/guides/explainability.md`](docs/guides/explainability.md) | simulated explainability, sensitivity, conformal intervals, fidelity reports |
-| [`docs/guides/interoperability.md`](docs/guides/interoperability.md) | Rust export and the TFHE-rs version gate |
+| [`docs/guides/interoperability.md`](docs/guides/interoperability.md) | Rust export and the TFHE-rs version gate (experimental, non-gating) |
 | [`docs/guides/examples-and-benchmarks.md`](docs/guides/examples-and-benchmarks.md) | example notebooks, benchmark suite, building the docs |
 | [`docs/federation-design.md`](docs/federation-design.md) | federation: trust model, `.modelcard` import, aggregation + DP, client CLI, serving measurements, gaps |
 | [`docs/api-design.md`](docs/api-design.md) | control plane + serving plane layers, client flow, measurements, gaps |

@@ -18,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+from interop_gate import gate_status
 from sklearn.datasets import make_classification
 from sklearn.preprocessing import StandardScaler
 
@@ -159,6 +160,10 @@ def tfhers_section() -> dict:
 
 
 def main() -> int:
+    print(
+        "[experimental] interop gate (non-gating for releases): p7_interop measurement",
+        file=sys.stderr,
+    )
     report: dict = {
         "host": {
             "python": sys.version.split()[0],
@@ -170,6 +175,7 @@ def main() -> int:
         work = Path(tmp)
         report["rust_export"] = rust_export_section(work)
     report["tfhers"] = tfhers_section()
+    report["gate"] = gate_status()
     (HERE / "p7_interop.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

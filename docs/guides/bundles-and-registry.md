@@ -61,7 +61,7 @@ The manifest is SKSurrogate's schema v2 record; FHE provenance goes in
 | `verification` | verification report (or `null`), plus `stage_passed` |
 | `target` | `os`, `arch`, `device`, `python`, `concrete_python` |
 | `ciphertext_format` | `"concrete"` (or `"tfhe-rs"`, refused at save time) |
-| `rust_export` | per-file SHA-256 of the crate when `rust_export=True` (see {doc}`interoperability`) |
+| `rust_export` | per-file SHA-256 of the crate when `rust_export=True` (experimental gate — see {doc}`interoperability`) |
 | `federation` | federation provenance and optional DP block when the bundle comes from an aggregation |
 
 Honest gaps are written into `known_gaps` at save time, for example:

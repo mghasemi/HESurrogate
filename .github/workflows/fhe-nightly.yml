@@ -50,6 +50,8 @@ jobs:
         # process over the whole Tier-2 set accumulates compiled circuits and keysets past the
         # 7 GB hosted-runner ceiling. Each invocation is a fresh process; coverage stays
         # complete. Keep groups small when adding fhe_compile/fhe_execute tests here.
+        # `experimental` (Rust/TFHE-rs interop gates) is excluded: those run in the
+        # non-gating `experimental-interop` job below.
         run: |
           fail=0
           all_empty=1
@@ -60,7 +62,7 @@ jobs:
             "tests/hybrid tests/test_environment_smoke.py" \
             "tests/runtime"; do
             echo "::group::Tier 2 — $spec"
-            pytest $spec -m "fhe_compile or fhe_execute" -o addopts="" -p no:cacheprovider
+            pytest $spec -m "(fhe_compile or fhe_execute) and not experimental" -o addopts="" -p no:cacheprovider
             rc=$?
             echo "::endgroup::"
             [ "$rc" -eq 5 ] || all_empty=0
@@ -78,3 +80,38 @@ jobs:
           # rather than letting BLAS/OpenMP oversubscribe the vCPUs.
           OMP_NUM_THREADS: "4"
           N_TEST_FHE: "3"
+
+  experimental-interop:
+    # G1.3 quarantine: the Rust crate build gate and the TFHE-rs abort probe are
+    # EXPERIMENTAL and never release-gating. `continue-on-error: true` keeps an upstream
+    # TFHE-rs break or missing Rust toolchain (cargo is absent on the runner, so the Rust
+    # test skips) from failing the nightly run; check the log only when measuring upstream.
+    continue-on-error: true
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install the full stack
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -e . --no-deps
+
+      - name: Report experimental interop gate status
+        run: python benchmarks/interop_gate.py
+
+      - name: Experimental interop gate (non-gating)
+        run: >-
+          pytest tests/compiler/test_tfhers_upstream_block.py
+          tests/bundle/test_rust_export_build.py -m experimental
+          -o addopts="" -p no:cacheprovider
+        env:
+          OMP_NUM_THREADS: "4"

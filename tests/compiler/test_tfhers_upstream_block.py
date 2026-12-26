@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.fhe_compile
+pytestmark = [pytest.mark.fhe_compile, pytest.mark.experimental]
 
 PROBE = Path(__file__).with_name("_tfhers_import_probe.py")
 

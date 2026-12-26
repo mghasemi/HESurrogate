@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from interop_gate import gate_status
 from sklearn.preprocessing import StandardScaler
 
 from hesurrogate.adapters.catalog import get_fhe_estimator
@@ -43,8 +44,8 @@ def _cargo() -> str:
     cargo = os.environ.get("CARGO") or shutil.which("cargo")
     if cargo is None:
         raise SystemExit(
-            "no cargo on PATH: install Rust or set CARGO=/path/to/cargo (see "
-            "docs/guides/interoperability.md)"
+            "[experimental] interop gate (non-gating for releases): no cargo on PATH: "
+            "install Rust or set CARGO=/path/to/cargo (see docs/guides/interoperability.md)"
         )
     return cargo
 
@@ -116,6 +117,10 @@ fn main() {{
 
 
 def main() -> int:
+    print(
+        "[experimental] interop gate (non-gating for releases): p7_rust_export measurement",
+        file=sys.stderr,
+    )
     cargo = _cargo()
     rustc = shutil.which("rustc") or str(Path(cargo).with_name("rustc"))
 
@@ -203,6 +208,7 @@ def main() -> int:
 
         json_files = sorted(item.name for item in (bundle_path / "rust").iterdir())
         report = {
+            "gate": gate_status(),
             "host": {
                 "python": sys.version.split()[0],
                 "numpy": np.__version__,

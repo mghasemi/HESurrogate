@@ -229,7 +229,8 @@ for the per-client request budget.
    rather than warning about it.
 3. **Ciphertext format.** Only `concrete` bundles are accepted: on concrete-python 2.10 a
    TFHE-rs radix circuit compiles but cannot be simulated, executed or imported, so
-   `HEModelBundle.save` refuses to package one (see {doc}`guides/interoperability`).
+   `HEModelBundle.save` refuses to package one (experimental gate, blocked upstream — see
+   {doc}`guides/interoperability`).
 4. **Size.** Request bodies are capped (`max_request_bytes`) and the client SDK caps row
    counts per request; a single oversized request must fail before the payload is parsed.
 

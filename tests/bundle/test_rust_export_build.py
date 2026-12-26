@@ -27,6 +27,7 @@ from hesurrogate.core.split import SplitFHEPipeline
 
 pytestmark = [
     pytest.mark.fhe_execute,
+    pytest.mark.experimental,
     pytest.mark.skipif(
         shutil.which("cargo") is None,
         reason="no cargo on PATH (Rust build gate is opt-in; see docs/guides/interoperability.md)",

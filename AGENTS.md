@@ -81,9 +81,11 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-26, measured on the dev host): **512** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute"`), **18** Tier-2 tests
-(`fhe_compile`/`fhe_execute`), **530** collected; plus **86** Vitest tests (14 files) in `webui/`.
+Current suite size (2026-12-26, measured on the dev host): **514** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **16** release-gating
+Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus **2** `experimental`
+interop-gate tests (Rust crate build, TFHE-rs abort probe), **532** collected; plus **86**
+Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -625,6 +627,20 @@ the Docs.
   manifest `sha256:18503b4bccf9dde7566f0fdee73ae59c55fbfdf0b74ba6359349a9dfe8e9a8b3`
   (amd64/linux, 969,778,386 B), runs `51911072008` (main) and `51911711479` (tag) green.
   Suite: 512 fast / 18 Tier-2 / 530 collected / 86 Vitest.
+- **Gradual plan — G1.3 complete (experimental interop gates quarantined).** Repo-level
+  quarantine (no PyPI re-publish): `benchmarks/interop_gate.py` CLI emits `gate: "interop"`,
+  `status: "experimental"`, `release_gating: false` for `rust_export_build` +
+  `tfhe_rs_radix` (reads `TFHERS_MIN_CONCRETE_VERSION`/`TFHERS_REQUIRED_N_BITS` from
+  `hesurrogate.adapters.tfhers`, no concrete/torch import); `p7_rust_export.py` and
+  `p7_interop.py` print a `[experimental] … non-gating` stderr banner and embed the gate
+  block in their JSON reports; pytest marker `experimental` declared in `pyproject.toml`
+  and applied to `tests/bundle/test_rust_export_build.py` +
+  `tests/compiler/test_tfhers_upstream_block.py`; release-gating selections exclude it
+  (`ci.yml`, `fhe-nightly.yml`, `docker.yml`) and `fhe-nightly.yml` gains a
+  `continue-on-error: true` `experimental-interop` job; docs/README/index/deployment/
+  bundles guide/CHANGELOG label both gates experimental. Fast tier
+  `tests/test_interop_gate.py` (2 tests) pins the status block and markers. Suite now
+  514 fast / 16 gating Tier-2 + 2 experimental / 532 collected / 86 Vitest.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

@@ -140,6 +140,7 @@ testpaths = ["tests"]
 markers = [
     "fhe_compile: requires real Concrete compilation (Tier 2 / nightly only)",
     "fhe_execute: requires key generation and encrypted execution (Tier 2 only)",
+    "experimental: opt-in Rust/TFHE-rs interop gate; excluded from release-gating CI",
 ]
 addopts = "-q --strict-markers"
 

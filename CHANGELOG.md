@@ -41,6 +41,13 @@ Docker Hub (`mghasemi/hesurrogate`).
 - `.hebundle` schema-v2 layout, `ARTIFACT_ROLES` and `configuration.bundle_format_version == 1`
   are frozen for 0.1.x and pinned by `tests/bundle/test_contract_v010.py`.
 
+### Experimental (quarantined) gates
+
+- The Rust crate build gate and the TFHE-rs radix gate are marked `experimental`
+  (pytest marker `experimental`, CLI `python benchmarks/interop_gate.py`); release-gating
+  CI excludes them so upstream TFHE-rs version skew or a missing Rust toolchain cannot
+  fail a release. See [`docs/guides/interoperability.md`](docs/guides/interoperability.md).
+
 ### Known limitations
 
 - `linux/arm64` wheels/images are blocked upstream (`concrete-python` publishes no Linux

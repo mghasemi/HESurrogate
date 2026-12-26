@@ -1,12 +1,25 @@
 # Rust export and TFHE-rs interoperability
 
+> **Status: experimental (non-gating for releases).** Both interop gates here — the Rust
+> crate build gate and the TFHE-rs radix gate — are marked `experimental`: their tests carry
+> the `experimental` pytest marker, release-gating CI excludes them
+> (`pytest -m "not experimental"`), and upstream blockers never fail a release. Inspect the
+> status with `python benchmarks/interop_gate.py` (JSON: `gate: "interop"`,
+> `status: "experimental"`, `release_gating: false`). The nightly workflow runs them in a
+> separate `experimental-interop` job with `continue-on-error: true`.
+
 HESurrogate can package a compiled circuit for a Rust consumer, and it defines when
 TFHE-rs radix ciphertext interoperability is available. On the pinned stack
 (`concrete-python==2.10.0`), the generated Rust crate builds and executes (measured below)
 and TFHE-rs is **refused** because execution returns wrong, nondeterministic labels or
 aborts the process — including under `concrete-python==2.11.0` (measured 2026-12-25).
 
-## Rust export
+## Rust export (experimental)
+
+The Rust export gate is **experimental**: `save(..., rust_export=True)` and the crate
+generator are deterministic and tested on small circuits, but building the generated crate
+is an opt-in gate (`tests/bundle/test_rust_export_build.py`, marked `experimental`, skipped
+when `cargo` is absent).
 
 `concrete-python` serialises a compiled server either as a native shared library
 (`.so`, bound to one architecture) or as **MLIR** plus the compilation configuration.
@@ -115,7 +128,7 @@ Measured build requirements (in the generated crate README and recorded):
   skips when no `cargo` is on `PATH` (the default nightly CI and Docker image have no Rust
   toolchain).
 
-## TFHE-rs ciphertext interoperability
+## TFHE-rs ciphertext interoperability (experimental — blocked upstream)
 
 `concrete.fhe.tfhers` exists in `concrete-python` 2.10.0 and concrete-ml 1.9.0 exposes
 `ciphertext_format="tfhe-rs"` for 8-bit `DecisionTreeClassifier` /
