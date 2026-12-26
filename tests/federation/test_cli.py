@@ -507,6 +507,7 @@ def test_encrypt_writes_hepayloads_and_refuses_missing_keys(tmp_path, monkeypatc
     summary = json.loads(captured.out)
     assert summary["row_count"] == 3
     assert summary["out"] == str(out)
+    assert summary["input_guard"] == "off"
     assert "111.222333" not in captured.out + captured.err
 
     _fake_client(monkeypatch, key_set_id=None)
@@ -541,6 +542,81 @@ def test_encrypt_writes_hepayloads_and_refuses_missing_keys(tmp_path, monkeypatc
         == 1
     )
     assert "does not exist" in capsys.readouterr().err
+
+
+def test_cli_passes_guardrails_and_writes_local_drift_jsonl(tmp_path, monkeypatch, capsys):
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    rows = _csv(tmp_path)
+    out = tmp_path / "rows.hepayloads"
+    drift_log = tmp_path / "drift" / "events.jsonl"
+    created = _fake_client(monkeypatch)
+    code = cli.main(
+        [
+            "encrypt",
+            "--specs",
+            str(specs),
+            "--csv",
+            str(rows),
+            "--out",
+            str(out),
+            "--input-guard",
+            "reject",
+            "--drift-threshold",
+            "0.15",
+            "--drift-log",
+            str(drift_log),
+        ]
+    )
+    assert code == 0
+    kwargs = created[0].kwargs
+    assert kwargs["input_guard"] == "reject"
+    assert kwargs["drift_threshold"] == 0.15
+    hook = kwargs["on_drift"]
+    assert callable(hook)
+    hook({"event": "drift", "method": "psi", "flagged": True, "scopes": {"client": {}}})
+    lines = drift_log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["flagged"] is True
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["input_guard"] == "reject"
+    assert summary["drift_log"] == str(drift_log)
+
+
+def test_cli_predict_passes_guardrail_flags(tmp_path, monkeypatch, capsys, local_server):
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    rows = _csv(tmp_path)
+    created = _fake_client(monkeypatch)
+    local_server.respond(
+        lambda record: (200, {"Content-Type": "application/octet-stream"}, b"FRAMED-RESPONSE")
+    )
+    code = cli.main(
+        [
+            "predict",
+            "--api",
+            local_server.base,
+            "--task",
+            "toy-task",
+            "--ref",
+            "production",
+            "--specs",
+            str(specs),
+            "--csv",
+            str(rows),
+            "--out",
+            str(tmp_path / "out.csv"),
+            "--input-guard",
+            "warn",
+            "--drift-threshold",
+            "0.1",
+        ]
+    )
+    assert code == 0
+    kwargs = created[0].kwargs
+    assert kwargs["input_guard"] == "warn"
+    assert kwargs["drift_threshold"] == 0.1
+    assert kwargs["on_drift"] is None
 
 
 def test_predict_labels_and_proba_with_transport_fields(

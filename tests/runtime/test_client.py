@@ -6,7 +6,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hesurrogate.runtime.client import ClientError, FeatureSchemaError, HEModelClient
+from hesurrogate.runtime.client import (
+    ClientError,
+    FeatureSchemaError,
+    HEModelClient,
+    InputRangeError,
+)
 from hesurrogate.runtime.protocol import RemoteResponse
 from hesurrogate.runtime.server import HEModelServer
 
@@ -99,6 +104,34 @@ def test_encrypted_roundtrip_matches_simulation(client, registry, server):
     np.testing.assert_allclose(values, expected, atol=1e-6)
     labels = client.predict(X[:3], _send(server))
     np.testing.assert_array_equal(labels, registry["pipeline"].predict_simulate(X[:3]))
+
+
+@pytest.mark.fhe_execute
+def test_encrypted_roundtrip_with_input_guard_and_drift_hook(
+    bundle_dir, registry, server, tmp_path
+):
+    seen: list[dict] = []
+    client = HEModelClient(
+        bundle_dir,
+        key_dir=tmp_path / "guard-keys",
+        input_guard="reject",
+        on_drift=seen.append,
+    )
+    X = registry["X"]
+    client.generate_keys()
+    request = client.prepare_request(X[:3])
+    assert request.n_rows == 3
+    outputs = RemoteResponse(tuple(server.run(request.evaluation_keys, request.payloads)))
+    values = client.decrypt(outputs, n_rows=3)
+    expected = registry["pipeline"].predict_proba_with(X[:3], fhe="simulate")
+    np.testing.assert_allclose(values, expected, atol=1e-6)
+    assert seen and seen[-1]["event"] == "drift"
+    assert client.last_input_report["ok"] is True
+    assert client.last_drift_report["profile_available"] is True
+    bad = X[:1].copy()
+    bad[0, 0] = client.calibration_profile["client"]["max"][0] + 5.0
+    with pytest.raises(InputRangeError):
+        client.prepare_request(bad)
 
 
 @pytest.mark.fhe_execute

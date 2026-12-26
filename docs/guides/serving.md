@@ -49,6 +49,70 @@ client = HEModelClient.from_client_specs("build/toy-client-specs.zip", key_dir="
   produce/read `.hepayloads` ZIP containers (row ciphertexts + `request.json` with schema
   hash, key-set id, row count; strict member allow-list, no plaintext member).
 
+### Client calibration metadata, pre-encryption guardrails and drift hooks
+
+Every bundle records a `schema["calibration_profile"]` inside `preprocessor.joblib`
+(client metadata; no new bundle file, so the frozen directory contract is unchanged). It
+holds, for both the raw client features and the transformed features entering the circuit:
+
+- per-feature calibration `min` / `max` bounds;
+- a quantile sketch (`p05`, `p25`, `p50`, `p75`, `p95`);
+- PSI reference decile `psi_edges` and `psi_reference_proportions`;
+- `n_rows`, `inputset_fingerprint` and the quantile/PSI bin conventions.
+
+The bounds describe the calibration inputset that shaped the circuit, so inputs outside
+them are exactly where silent FHE quantisation overflow becomes possible. The guard is
+**opt-in** (`input_guard` defaults to `"off"`):
+
+```python
+from hesurrogate.runtime.client import HEModelClient, InputRangeError, PreEncryptionWarning
+
+client = HEModelClient("build/toy.hebundle", key_dir="keys/", input_guard="reject")
+report = client.input_range_report(X)       # diagnostic only (no warning, no raise)
+try:
+    request = client.prepare_request(X)     # raises before any ciphertext is produced
+except InputRangeError as error:
+    violations = error.report["violations"]
+```
+
+| `input_guard` | Out-of-range raw/transformed features | Ciphertext produced? |
+| :--- | :--- | :--- |
+| `"off"` (default) | no validation | yes |
+| `"warn"` | emits `PreEncryptionWarning` (`.report` is the structured report) | yes |
+| `"reject"` | raises `InputRangeError` (`.report` is the structured report) | **no** |
+
+Reports are JSON-safe and list each violation per scope (`client` or `transformed`) with
+`feature_index`, `feature`, `kind` (`below_min`/`above_max`), calibration bounds, observed
+range, `n_rows_out_of_range` and `row_indices`. A bundle without a usable calibration
+profile (for example one built before this metadata existed) warns once and skips range
+validation even under `"reject"`; `health()["calibration_profile"]` reports availability.
+
+Drift monitoring stays on the client. A lightweight Population Stability Index (PSI)
+diagnostic compares a batch against the calibration decile bins:
+
+```python
+seen = []
+client = HEModelClient("build/toy.hebundle", key_dir="keys/",
+                       on_drift=seen.append, drift_threshold=0.25)
+report = client.drift_report(X)             # explicit local diagnostic
+labels = client.predict_batch(X, send)      # calls on_drift(report) before encryption
+```
+
+Per-feature PSI is labelled `stable` (<0.1), `moderate` (<0.25) or `significant`; features
+above `drift_threshold` land in `flagged_features`. A broken drift hook is recorded in
+`client.drift_hook_failures` and never breaks inference. Features, bounds and drift reports
+never cross the server boundary — the server only ever sees ciphertexts, so there is no
+server-side live drift monitor by design.
+
+The `hesurrogate-client` CLI exposes the same options on `encrypt` and `predict`:
+
+```bash
+hesurrogate-client encrypt --specs specs/ --csv rows.csv --out rows.hepayloads \
+    --input-guard reject --drift-threshold 0.25 --drift-log drift.jsonl
+```
+
+`--drift-log FILE.jsonl` appends each drift report as one JSON line on the client machine.
+
 ## Server runtime
 
 ```python
@@ -146,6 +210,9 @@ wall clock goes; do not generalise the linear numbers to trees.
   proxy. The control plane is single-tenant unless you enable authentication
   (`HESURROGATE_REQUIRE_AUTH=1`).
 - Key custody stays on the client; only public evaluation keys reach the server.
+- Calibration-range guardrails are heuristic: bounds come from the calibration inputset and
+  do not prove that an in-range row cannot overflow a particular quantisation grid; PSI on
+  small batches is noisy. Treat them as pre-encryption warnings, not a formal guarantee.
 - No request queue or rate limiting in the runtime; backpressure belongs to the proxy/worker
   configuration.
 - Per-row framing is simple, not optimal: circuit-level batching would require circuits

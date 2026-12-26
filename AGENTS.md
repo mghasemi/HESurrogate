@@ -81,11 +81,11 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-26, measured on the dev host): **531** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **16** release-gating
-Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus **2** `experimental`
-interop-gate tests (Rust crate build, TFHE-rs abort probe), **549** collected; plus **86**
-Vitest tests (14 files) in `webui/`.
+Current suite size (2026-12-26, measured on the dev host): **541** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **17**
+release-gating Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus
+**2** `experimental` interop-gate tests (Rust crate build, TFHE-rs abort probe), **560**
+collected; plus **86** Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
 
@@ -720,6 +720,23 @@ the Docs.
   pins staging determinism, checksum verification, metadata sanity and DOI rendering.
   Suite: 531 fast / 16 gating Tier-2 + 2 experimental / 549 collected / 86 Vitest.
   Phase 2 (parent 1164) complete: G2.1–G2.3 all closed.
+- **Gradual plan — G3.1 complete (pre-encryption calibration guardrails & client-side
+  drift hooks).** `hesurrogate/core/split.py` (`build_calibration_profile`,
+  `SplitFHEPipeline.calibration_profile_` set by `compile`) +
+  `hesurrogate/bundle/he_bundle.py` (`feature_schema["calibration_profile"]` persisted in
+  `preprocessor.joblib`, restored by `load_he_bundle`; both raw `client` and `transformed`
+  scopes with min/max, `p05`–`p95` quantiles, PSI decile edges and reference proportions;
+  no new bundle file, frozen layout unchanged). `hesurrogate/runtime/client/guardrails.py`
+  is pure (no concrete/torch) with `input_range_report`, `psi_report`, `profile_summary`;
+  `HEModelClient` gains opt-in `input_guard="off"|"warn"|"reject"` (default off;
+  `PreEncryptionWarning` / `InputRangeError` carry JSON-safe `.report`), `on_drift` +
+  `drift_threshold` (PSI hook before encryption; failures in `drift_hook_failures`),
+  `input_range_report(X)`, `drift_report(X)`, and health fields. `hesurrogate-client
+  encrypt|predict` accept `--input-guard`, `--drift-threshold`, `--drift-log FILE.jsonl`.
+  Docs: `docs/guides/serving.md` + `docs/guides/bundles-and-registry.md`. Tests:
+  `tests/runtime/test_client_guardrails.py` (8 fast, incl. real compiled-bundle server
+  path) + 1 Tier-2 encrypted guardrail test + 2 CLI tests. Suite: 541 fast / 17 gating
+  Tier-2 + 2 experimental / 560 collected / 86 Vitest; ruff and Sphinx `-W` clean.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

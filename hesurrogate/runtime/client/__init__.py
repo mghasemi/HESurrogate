@@ -16,6 +16,8 @@ from hesurrogate.runtime.client.client import (
     FeatureSchemaError,
     HEModelClient,
     HEPayloadsError,
+    InputRangeError,
+    PreEncryptionWarning,
     Transport,
     read_hepayloads,
 )
@@ -27,6 +29,8 @@ __all__ = [
     "FeatureSchemaError",
     "HEModelClient",
     "HEPayloadsError",
+    "InputRangeError",
+    "PreEncryptionWarning",
     "Transport",
     "read_hepayloads",
 ]

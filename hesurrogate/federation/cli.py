@@ -300,9 +300,49 @@ def cmd_upload_key(args: argparse.Namespace) -> None:
     )
 
 
+def _drift_logger(path: str | None):
+    """Return an ``on_drift`` hook appending JSON lines to ``path`` (local only)."""
+    if not path:
+        return None
+    target = Path(path)
+
+    def log_drift(report: dict[str, Any]) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(report, sort_keys=True) + "\n")
+
+    return log_drift
+
+
+def _add_guardrail_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--input-guard",
+        choices=["off", "warn", "reject"],
+        default="off",
+        help="opt-in pre-encryption calibration-range validation (default: off)",
+    )
+    parser.add_argument(
+        "--drift-threshold",
+        type=float,
+        default=0.25,
+        help="PSI value above which a feature is flagged in local drift reports (default: 0.25)",
+    )
+    parser.add_argument(
+        "--drift-log",
+        default=None,
+        metavar="FILE.jsonl",
+        help="append client-side PSI drift reports as JSON lines (never sent to the server)",
+    )
+
+
 def cmd_encrypt(args: argparse.Namespace) -> None:
     frame = _read_csv(args.csv)
-    client = _open_client(args.specs)
+    client = _open_client(
+        args.specs,
+        input_guard=args.input_guard,
+        drift_threshold=args.drift_threshold,
+        on_drift=_drift_logger(args.drift_log),
+    )
     if client.key_set_id is None:
         raise CliError(
             "no key set for this specs directory: run `hesurrogate-client keygen "
@@ -319,6 +359,8 @@ def cmd_encrypt(args: argparse.Namespace) -> None:
                 "task_name": meta["task_name"],
                 "model_version": meta["model_version"],
                 "created_at": meta["created_at"],
+                "input_guard": args.input_guard,
+                "drift_log": args.drift_log,
             },
             indent=2,
         )
@@ -369,7 +411,12 @@ def _make_send(args: argparse.Namespace):
 
 def cmd_predict(args: argparse.Namespace) -> None:
     frame = _read_csv(args.csv)
-    client = _open_client(args.specs)
+    client = _open_client(
+        args.specs,
+        input_guard=args.input_guard,
+        drift_threshold=args.drift_threshold,
+        on_drift=_drift_logger(args.drift_log),
+    )
     if client.key_set_id is None:
         raise CliError(
             "no key set for this specs directory: run `hesurrogate-client keygen "
@@ -414,6 +461,8 @@ def cmd_predict(args: argparse.Namespace) -> None:
                 "task_name": client.task_name,
                 "model_version": client.model_version,
                 "key_uid": args.key_uid,
+                "input_guard": args.input_guard,
+                "drift_log": args.drift_log,
             },
             indent=2,
         )
@@ -487,6 +536,7 @@ def build_parser() -> argparse.ArgumentParser:
     encrypt.add_argument("--specs", required=True)
     encrypt.add_argument("--csv", required=True, metavar="FILE")
     encrypt.add_argument("--out", required=True, metavar="FILE.hepayloads")
+    _add_guardrail_options(encrypt)
     encrypt.set_defaults(func=cmd_encrypt)
 
     predict = subcommands.add_parser(
@@ -514,6 +564,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="rows per encrypted request (default: client max_rows)",
     )
+    _add_guardrail_options(predict)
     _add_auth(predict)
     predict.set_defaults(func=cmd_predict)
 

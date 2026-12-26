@@ -7,7 +7,7 @@ it can be verified, moved, recompiled and promoted safely.
 
 ```
 <name>.hebundle/
-├── preprocessor.joblib        fitted client_preprocessor + input feature schema
+├── preprocessor.joblib        fitted client_preprocessor + input feature schema + calibration profile
 ├── quantized_model.joblib     the terminal estimator's fitted state (cloudpickle)
 ├── client.zip                 client.specs.json + serialized_processing.json
 ├── server.zip                 compiled circuit (linux/amd64)
@@ -45,6 +45,24 @@ tampered artifact, a tampered manifest and a truncated bundle are all refused
 `verify_he_bundle(..., allow_missing=...)` for a **client-only** extraction (client.zip +
 preprocessor + manifest + README): every present file is checksum-checked and the manifest
 digest must still match.
+
+### Client calibration profile
+
+`preprocessor.joblib` stores `{"preprocessor": ..., "schema": ...}`. The schema now also
+carries `calibration_profile` (written by `SplitFHEPipeline.compile` from the calibration
+inputset and persisted through the bundle; recompilation refreshes it from the new
+`X_calibration`). It contains, for both `client` (raw) and `transformed` scopes:
+
+- `min` / `max` per feature;
+- a quantile sketch (`quantiles`: `p05`/`p25`/`p50`/`p75`/`p95`);
+- PSI reference bins (`psi_edges`, `psi_reference_proportions`);
+- `profile_version`, `n_rows`, `inputset_fingerprint` and bin conventions.
+
+The client SDK reads this metadata locally to warn/reject out-of-calibration inputs before
+encryption and to compute PSI drift reports ({doc}`serving`). It lives inside
+`preprocessor.joblib`, so the bundle's file list and manifest contract are unchanged;
+bundles written without it simply report `calibration_profile: null` and the guard skips
+validation with a warning.
 
 ### Manifest content
 

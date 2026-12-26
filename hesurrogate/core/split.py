@@ -50,6 +50,7 @@ __all__ = [
     "FHEPipelineNotCompiledError",
     "FHEBoundaryError",
     "inputset_fingerprint",
+    "build_calibration_profile",
 ]
 
 PredictionMode = Literal["clear", "simulate", "execute"]
@@ -93,6 +94,10 @@ class SplitFHEPipeline(Pipeline):
         fhe_circuit_: The compiled circuit (set by ``compile``).
         calibration_n_rows_: Rows of the calibration inputset (set by ``compile``).
         calibration_fingerprint_: SHA-256 of that inputset (set by ``compile``).
+        calibration_profile_: Per-feature min/max bounds, quantile sketches and PSI
+            reference bins for both raw client and transformed features (set by
+            ``compile``); stored inside the bundle's client metadata so the client SDK
+            can warn or reject out-of-range inputs before encryption (Phase G3.1).
         compile_params_: Keyword arguments actually used, for manifest round-tripping.
     """
 
@@ -501,6 +506,7 @@ class SplitFHEPipeline(Pipeline):
 
         Xt = self.calibration_inputset(X_calibration)
         self._validate_calibration_inputset(Xt)
+        calibration_fingerprint = inputset_fingerprint(Xt)
 
         kwargs: dict[str, Any] = {
             "p_error": p_error,
@@ -523,7 +529,10 @@ class SplitFHEPipeline(Pipeline):
         circuit = self.fhe_estimator.compile(Xt, **kwargs)
         self.fhe_circuit_ = circuit
         self.calibration_n_rows_ = int(Xt.shape[0])
-        self.calibration_fingerprint_ = _fingerprint(Xt)
+        self.calibration_fingerprint_ = calibration_fingerprint
+        self.calibration_profile_ = build_calibration_profile(
+            X_calibration, Xt, fingerprint=calibration_fingerprint
+        )
         # The *requested* format is a plain string; the estimator's own attribute is the
         # authority for what the circuit ended up as, so both are recorded.
         self.ciphertext_format_ = shape
@@ -693,3 +702,87 @@ def inputset_fingerprint(array: np.ndarray) -> str:
     digest.update(str(contiguous.shape).encode())
     digest.update(contiguous.tobytes())
     return digest.hexdigest()
+
+
+# ------------------------------------------------------------------ calibration metadata
+#: Quantile levels recorded for every feature (raw client input and transformed input).
+_QUANTILE_LEVELS = (0.05, 0.25, 0.5, 0.75, 0.95)
+_QUANTILE_LABELS = ("p05", "p25", "p50", "p75", "p95")
+_PSI_BIN_COUNT = 10
+
+
+def _column_calibration_sketch(values: np.ndarray) -> dict[str, Any]:
+    """Per-column min/max, quantile sketch and PSI reference bins for a 2-D array."""
+    array = np.asarray(values, dtype=np.float64)
+    if array.ndim != 2:
+        array = np.asarray(array, dtype=np.float64).reshape(len(array), -1)
+    n_features = int(array.shape[1]) if array.ndim == 2 else 0
+    mins: list[float | None] = []
+    maxs: list[float | None] = []
+    quantiles: dict[str, list[float | None]] = {label: [] for label in _QUANTILE_LABELS}
+    psi_edges: list[list[float]] = []
+    psi_reference: list[list[float]] = []
+    for index in range(n_features):
+        column = array[:, index]
+        finite = column[np.isfinite(column)]
+        if finite.size == 0:
+            mins.append(None)
+            maxs.append(None)
+            for label in _QUANTILE_LABELS:
+                quantiles[label].append(None)
+            psi_edges.append([])
+            psi_reference.append([])
+            continue
+        mins.append(float(finite.min()))
+        maxs.append(float(finite.max()))
+        quantile_values = np.quantile(finite, _QUANTILE_LEVELS)
+        for label, value in zip(_QUANTILE_LABELS, quantile_values, strict=True):
+            quantiles[label].append(float(value))
+        # Decile edges define <10% equal-mass bins (with outer -inf/+inf bins).
+        edges = np.quantile(finite, np.linspace(0.1, 0.9, _PSI_BIN_COUNT - 1))
+        bins = np.searchsorted(edges, finite, side="right")
+        counts = np.bincount(bins, minlength=_PSI_BIN_COUNT).astype(np.float64)
+        psi_edges.append([float(edge) for edge in edges])
+        psi_reference.append([float(count) for count in (counts / finite.size)])
+    return {
+        "min": mins,
+        "max": maxs,
+        "quantiles": quantiles,
+        "psi_edges": psi_edges,
+        "psi_reference_proportions": psi_reference,
+    }
+
+
+def build_calibration_profile(
+    X_raw: Any, X_transformed: np.ndarray, *, fingerprint: str | None = None
+) -> dict[str, Any]:
+    """Build the JSON-safe client calibration profile stored inside ``.hebundle``.
+
+    Args:
+        X_raw: Raw client-side calibration inputset (before preprocessing).
+        X_transformed: Transformed calibration inputset entering the circuit.
+        fingerprint: Optional SHA-256 of ``X_transformed``; computed when omitted.
+
+    Returns:
+        A dictionary with ``profile_version``, ``n_rows``, the inputset fingerprint,
+        quantile labels/levels and per-scope ``client``/``transformed`` blocks
+        (min/max, quantile sketch, PSI decile edges and reference proportions).
+    """
+    transformed = np.asarray(X_transformed, dtype=np.float64)
+    try:
+        raw = np.asarray(X_raw, dtype=np.float64)
+        if raw.ndim != 2:
+            raw = None
+    except (TypeError, ValueError):
+        raw = None
+    digest = fingerprint or inputset_fingerprint(transformed)
+    return {
+        "profile_version": 1,
+        "n_rows": int(transformed.shape[0]),
+        "inputset_fingerprint": digest,
+        "quantile_levels": [float(level) for level in _QUANTILE_LEVELS],
+        "quantile_labels": list(_QUANTILE_LABELS),
+        "psi_bin_count": _PSI_BIN_COUNT,
+        "client": None if raw is None else _column_calibration_sketch(raw),
+        "transformed": _column_calibration_sketch(transformed),
+    }

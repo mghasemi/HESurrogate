@@ -214,8 +214,14 @@ class HEModelBundle:
         them to turn decrypted probabilities into labels without loading anything the
         server owns. They are metadata, never features.
         """
+        profile = getattr(self.pipeline, "calibration_profile_", None)
         if self.schema is not None:
-            return dict(self.schema)
+            out = dict(self.schema)
+            if profile is not None:
+                out["calibration_profile"] = profile
+            elif "calibration_profile" not in out:
+                out["calibration_profile"] = None
+            return out
         names = getattr(self.pipeline, "client_feature_names_", None)
         estimator = self.pipeline.fhe_estimator
         task = getattr(estimator, "_estimator_type", None)
@@ -234,6 +240,7 @@ class HEModelBundle:
             "n_features_transformed": int(getattr(self.pipeline, "n_features_transformed_", 0)),
             "task": task,
             "classes": classes,
+            "calibration_profile": profile,
         }
 
     def provenance(self) -> dict[str, Any]:
@@ -725,6 +732,7 @@ def load_he_bundle(path: str | Path, *, verify: bool = True) -> HEModelBundle:
     pipeline.n_features_transformed_ = int(schema.get("n_features_transformed") or 0)
     pipeline.fhe_inputset_summary_ = None
     pipeline.fhe_circuit_ = None
+    pipeline.calibration_profile_ = schema.get("calibration_profile")
     pipeline.calibration_fingerprint_ = (
         (payload.get("data") or {}).get("calibration", {}).get("fingerprint")
     )

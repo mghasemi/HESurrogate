@@ -34,6 +34,36 @@ All notable changes to HESurrogate are recorded here. The format follows
   `benchmarks/honest_benchmark_archive.json` records the verified deposit and the DOI is
   cited on the docs page.
 
+### Added — Client-side production hardening (G3.1)
+
+- **Client calibration metadata** (`hesurrogate/core/split.py`, `hesurrogate/bundle/he_bundle.py`):
+  `SplitFHEPipeline.compile` records `calibration_profile_` from the calibration inputset
+  and `HEModelBundle` persists it inside `preprocessor.joblib` →
+  `schema["calibration_profile"]` (both `client` raw and `transformed` scopes: per-feature
+  `min`/`max`, quantile sketch `p05`–`p95`, PSI decile `psi_edges` and
+  `psi_reference_proportions`, `n_rows`, `inputset_fingerprint`). No new bundle file; the
+  frozen bundle layout/contract is unchanged, and `load_he_bundle` restores the profile.
+- **Opt-in pre-encryption guardrails** (`hesurrogate/runtime/client/client.py` +
+  `guardrails.py`): `HEModelClient(..., input_guard="off"|"warn"|"reject")` (default
+  `"off"`). `"warn"` emits `PreEncryptionWarning` with a JSON-safe `.report`; `"reject"`
+  raises `InputRangeError` before any ciphertext is produced. `input_range_report(X)` is a
+  pure diagnostic; a missing profile warns and skips validation. Reports include scope,
+  feature index/name, `below_min`/`above_max`, bounds, observed range, row count/indices.
+- **Client-side PSI drift hooks**: `HEModelClient(..., on_drift=callable,
+  drift_threshold=0.25)` computes per-feature PSI against calibration decile bins before
+  encryption and calls the hook (failures recorded in `drift_hook_failures`, never
+  breaking inference); `drift_report(X)` is the explicit local diagnostic. `health()` now
+  reports `input_guard`, `drift_hook` and a `calibration_profile` summary. `on_request`
+  context carries `input_guard`/`drift` when present.
+- **Client CLI** (`hesurrogate/federation/cli.py`): `hesurrogate-client encrypt|predict`
+  accept `--input-guard`, `--drift-threshold` and `--drift-log FILE.jsonl` (appends local
+  PSI reports as JSON lines; nothing is sent to the server).
+- **Tests/docs**: `tests/runtime/test_client_guardrails.py` (8 fast tests), one Tier-2
+  encrypted guardrail test in `tests/runtime/test_client.py`, 2 fast CLI tests; new
+  sections in `docs/guides/serving.md` and `docs/guides/bundles-and-registry.md`.
+  Suite: 541 fast / 17 gating Tier-2 + 2 experimental / 560 collected / 86 Vitest; ruff
+  and Sphinx `-W` clean.
+
 ## [0.1.0] — 2026-12-26
 
 First public release of the **library** on PyPI and the `linux/amd64` runtime image on

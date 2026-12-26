@@ -19,6 +19,7 @@ import json
 import os
 import re
 import tempfile
+import warnings
 import zipfile
 import zlib
 from collections.abc import Callable
@@ -31,6 +32,11 @@ import numpy as np
 
 from hesurrogate.bundle.he_bundle import manifest_path, verify_he_bundle
 from hesurrogate.core.split import inputset_fingerprint
+from hesurrogate.runtime.client.guardrails import (
+    input_range_report as build_input_range_report,
+)
+from hesurrogate.runtime.client.guardrails import profile_summary
+from hesurrogate.runtime.client.guardrails import psi_report as build_psi_report
 from hesurrogate.runtime.protocol import (
     ProtocolError,
     RemoteResponse,
@@ -45,6 +51,8 @@ __all__ = [
     "HEModelClient",
     "HEPayloadsError",
     "HEPAYLOADS_SCHEMA_VERSION",
+    "InputRangeError",
+    "PreEncryptionWarning",
     "Transport",
     "read_hepayloads",
 ]
@@ -80,6 +88,52 @@ class FeatureSchemaError(ClientError, ValueError):
 
 class HEPayloadsError(ClientError, ValueError):
     """A ``.hepayloads`` archive is malformed, truncated or not ciphertexts only."""
+
+
+class PreEncryptionWarning(UserWarning):
+    """Structured warning emitted before encryption (Phase G3.1).
+
+    Attributes:
+        report: JSON-safe report from
+            :meth:`HEModelClient.input_range_report` describing every violation, or
+            explaining why the bundle has no usable calibration profile.
+    """
+
+    def __init__(self, report: dict[str, Any]) -> None:
+        self.report = report
+        violations = report.get("violations") or []
+        message = str(report.get("message") or "pre-encryption range warning")
+        if violations:
+            features = [
+                f"{item['scope']}:{item['feature']} ({item['kind']})" for item in violations[:5]
+            ]
+            suffix = "" if len(violations) <= 5 else f" and {len(violations) - 5} more"
+            message = f"{message}: {', '.join(features)}{suffix}"
+        super().__init__(message)
+
+
+class InputRangeError(FeatureSchemaError):
+    """Out-of-calibration-range inputs refused before encryption (Phase G3.1).
+
+    Attributes:
+        report: JSON-safe structured report identifying the offending features, scopes
+            and rows. No ciphertext has been produced when this is raised.
+    """
+
+    def __init__(self, report: dict[str, Any]) -> None:
+        self.report = report
+        violations = report.get("violations") or []
+        features = [
+            f"{item['scope']}:{item['feature']} ({item['kind']}, "
+            f"{item['n_rows_out_of_range']} row(s))"
+            for item in violations[:5]
+        ]
+        suffix = "" if len(violations) <= 5 else f" and {len(violations) - 5} more"
+        super().__init__(
+            "input_guard=reject refused "
+            f"{len(violations)} out-of-range violation(s) before encryption: "
+            f"{', '.join(features)}{suffix}"
+        )
 
 
 @dataclass(frozen=True)
@@ -128,6 +182,20 @@ class HEModelClient:
         verify: Verify bundle checksums on load (default ``True``).
         task, classes: Overrides for the schema metadata, for bundles written before
             ``task``/``classes`` were recorded.
+        input_guard: Opt-in pre-encryption calibration-range validation
+            (``"off"``, ``"warn"``, ``"reject"``; default ``"off"``). ``"warn"`` emits a
+            :class:`PreEncryptionWarning` with a structured report; ``"reject"`` raises
+            :class:`InputRangeError` before any ciphertext is produced. Bounds and
+            quantile sketches come from the bundle's client metadata
+            (``schema["calibration_profile"]``); when absent, the guard warns once that
+            validation was skipped.
+        on_drift: Optional client-side drift hook. When set, every transformed batch
+            computes a Population Stability Index (PSI) report against the calibration
+            reference bins and calls ``on_drift(report)`` **before encryption**. A hook
+            that raises is recorded in :attr:`drift_hook_failures` and never breaks
+            inference. Drift stays local; the server never sees features or reports.
+        drift_threshold: PSI value above which a feature is flagged in drift reports
+            (default ``0.25``; the conventional "significant" band).
     """
 
     def __init__(
@@ -138,6 +206,9 @@ class HEModelClient:
         max_rows: int = 512,
         on_request: Callable[[dict[str, Any]], None] | None = None,
         on_response: Callable[[dict[str, Any]], None] | None = None,
+        input_guard: str = "off",
+        on_drift: Callable[[dict[str, Any]], None] | None = None,
+        drift_threshold: float = 0.25,
         verify: bool = True,
         task: str | None = None,
         classes: Any = None,
@@ -167,6 +238,34 @@ class HEModelClient:
             else [str(name) for name in schema["client_feature_names"]]
         )
         self.n_features = int(schema.get("n_features_client") or 0)
+        self.calibration_profile: dict[str, Any] | None = schema.get("calibration_profile")
+        transformed_width = int(schema.get("n_features_transformed") or 0)
+        if (
+            not transformed_width
+            and isinstance(self.calibration_profile, dict)
+            and isinstance(self.calibration_profile.get("transformed"), dict)
+        ):
+            transformed_width = len(
+                self.calibration_profile["transformed"].get("min") or []
+            )
+        self.n_features_transformed = transformed_width
+        if input_guard not in ("off", "warn", "reject"):
+            raise ClientError(
+                f"input_guard must be 'off', 'warn' or 'reject'; got {input_guard!r}"
+            )
+        if on_drift is not None and not callable(on_drift):
+            raise ClientError("on_drift must be callable or None")
+        if isinstance(drift_threshold, bool) or not isinstance(drift_threshold, (int, float)):
+            raise ClientError("drift_threshold must be a non-negative number")
+        if not np.isfinite(float(drift_threshold)) or float(drift_threshold) < 0:
+            raise ClientError("drift_threshold must be a finite non-negative number")
+        self.input_guard = input_guard
+        self.on_drift = on_drift
+        self.drift_threshold = float(drift_threshold)
+        self.last_input_report: dict[str, Any] | None = None
+        self.last_drift_report: dict[str, Any] | None = None
+        #: Failures raised by the drift hook; inference continues (client-side only).
+        self.drift_hook_failures: list[dict[str, str]] = []
         self.task = task or schema.get("task") or "classifier"
         if self.task not in ("classifier", "regressor"):
             raise ClientError(f"task must be 'classifier' or 'regressor'; got {self.task!r}")
@@ -238,6 +337,11 @@ class HEModelClient:
             "client_specs_sha256": self.client_specs_sha256,
             "has_keys": self.key_set_id is not None,
             "mode": "client",
+            "input_guard": self.input_guard,
+            "drift_hook": self.on_drift is not None,
+            "calibration_profile": profile_summary(
+                self.calibration_profile, self.n_features, self.n_features_transformed
+            ),
         }
 
     # ----------------------------------------------------------------------- keys
@@ -306,10 +410,89 @@ class HEModelClient:
                 "features contain NaN/inf; impute on the client before encrypting"
             )
 
-    def transform(self, X: Any) -> np.ndarray:
-        """Validate the schema and run the plaintext client preprocessor."""
+    def _prepare_arrays(self, X: Any) -> tuple[np.ndarray, np.ndarray]:
+        """Validate the schema and return raw + preprocessed client arrays."""
         self._validate(X)
-        return np.asarray(self.preprocessor.transform(X), dtype=np.float64)
+        raw = np.asarray(X, dtype=np.float64)
+        transformed = np.asarray(self.preprocessor.transform(X), dtype=np.float64)
+        return raw, transformed
+
+    def input_range_report(self, X: Any) -> dict[str, Any]:
+        """Pure-diagnostic pre-encryption range report for ``X`` (no warning/raise).
+
+        Side of the FHE boundary: **client** (plaintext); nothing leaves the client.
+        The report has the same structure carried by
+        :class:`PreEncryptionWarning` / :class:`InputRangeError`, and is stored in
+        :attr:`last_input_report`.
+        """
+        raw, transformed = self._prepare_arrays(X)
+        report = build_input_range_report(
+            raw,
+            transformed,
+            self.calibration_profile,
+            feature_names=self.feature_names,
+            policy=self.input_guard,
+        )
+        self.last_input_report = report
+        return report
+
+    def drift_report(self, X: Any) -> dict[str, Any]:
+        """Compute the client-side PSI drift report for ``X`` (plaintext, local).
+
+        Side of the FHE boundary: **client**; the report never leaves the client unless
+        the caller logs it. Uses the bundle's calibration decile bins and reference
+        proportions. The same report is delivered to ``on_drift`` during encryption.
+        """
+        raw, transformed = self._prepare_arrays(X)
+        report = build_psi_report(
+            raw,
+            transformed,
+            self.calibration_profile,
+            feature_names=self.feature_names,
+            threshold=self.drift_threshold,
+        )
+        self.last_drift_report = report
+        return report
+
+    def _guard_and_drift(self, raw: np.ndarray, transformed: np.ndarray) -> None:
+        if self.input_guard != "off":
+            report = build_input_range_report(
+                raw,
+                transformed,
+                self.calibration_profile,
+                feature_names=self.feature_names,
+                policy=self.input_guard,
+            )
+            self.last_input_report = report
+            if not report["profile_available"]:
+                warnings.warn(PreEncryptionWarning(report), stacklevel=3)
+            elif not report["ok"]:
+                if self.input_guard == "reject":
+                    raise InputRangeError(report)
+                warnings.warn(PreEncryptionWarning(report), stacklevel=3)
+        if self.on_drift is not None:
+            report = build_psi_report(
+                raw,
+                transformed,
+                self.calibration_profile,
+                feature_names=self.feature_names,
+                threshold=self.drift_threshold,
+            )
+            self.last_drift_report = report
+            self._hook_drift(report)
+
+    def transform(self, X: Any) -> np.ndarray:
+        """Validate the schema, run the client preprocessor, and apply guardrails.
+
+        Side of the FHE boundary: **client** (plaintext, pre-encryption). When
+        ``input_guard`` is ``"warn"``/``"reject"``, out-of-calibration-range raw or
+        transformed features emit a structured :class:`PreEncryptionWarning` or raise
+        :class:`InputRangeError` before any ciphertext is created. When ``on_drift`` is
+        set, a structured PSI drift report is delivered to the hook before encryption.
+        """
+        raw, transformed = self._prepare_arrays(X)
+        self._guard_and_drift(raw, transformed)
+        return transformed
 
     # ------------------------------------------------------------------ encrypt
     def prepare_request(self, X: Any) -> EncryptedRequest:
@@ -363,6 +546,8 @@ class HEModelClient:
                     "min": np.asarray(transformed, dtype=float).min(axis=0).tolist(),
                     "max": np.asarray(transformed, dtype=float).max(axis=0).tolist(),
                 },
+                "input_guard": self.last_input_report,
+                "drift": self.last_drift_report,
                 "task": self.task,
                 "task_name": self.task_name,
                 "model_version": self.model_version,
@@ -426,6 +611,8 @@ class HEModelClient:
                         "min": np.asarray(transformed, dtype=float).min(axis=0).tolist(),
                         "max": np.asarray(transformed, dtype=float).max(axis=0).tolist(),
                     },
+                    "input_guard": self.last_input_report,
+                    "drift": self.last_drift_report,
                     "task": self.task,
                     "task_name": self.task_name,
                     "model_version": self.model_version,
@@ -640,6 +827,16 @@ class HEModelClient:
         return np.concatenate(outputs, axis=0)
 
     # -------------------------------------------------------------------- hooks
+    def _hook_drift(self, report: dict[str, Any]) -> None:
+        if self.on_drift is None:
+            return
+        try:
+            self.on_drift(report)
+        except Exception as error:  # drift logging must not break inference
+            self.drift_hook_failures.append(
+                {"event": "drift", "error": f"{type(error).__name__}: {error}"}
+            )
+
     def _hook(self, hook: Callable[[dict[str, Any]], None] | None, context: dict[str, Any]) -> None:
         if hook is None:
             return
