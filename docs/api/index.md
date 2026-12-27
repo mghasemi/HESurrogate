@@ -142,6 +142,7 @@ a compiled-concrete wheel.
    hesurrogate.federation.model_card
    hesurrogate.federation.adapters
    hesurrogate.federation.aggregate
+   hesurrogate.federation.encrypted
    hesurrogate.federation.dp
    hesurrogate.federation.cli
 ```

@@ -6,9 +6,12 @@ train locally and export `.modelcard` archives → the coordinator imports and a
 promotes it → each client fetches the client-only specs, generates its own key pair, uploads
 only its public evaluation key, encrypts rows, calls `/predict-fhe` and decrypts locally.**
 
-Boundary in one sentence: **the coordinator's aggregation is plaintext (a trust boundary),
-while encrypted serving is ciphertext-only — the private key and plaintext features never
-leave the client, and nothing is encrypted in a browser.**
+Boundary in one sentence: **the control plane's default aggregation is plaintext (a trust
+boundary), while encrypted serving is ciphertext-only — the private key and plaintext
+features never leave the client, and nothing is encrypted in a browser.** A threshold
+**encrypted aggregation** path built on OpenFHE CKKS/BFV (DKG, encrypted weighted average,
+collective decryption) is available in the core library — see
+[Encrypted aggregation with OpenFHE](#encrypted-aggregation-with-openfhe-threshold-ckksbfv).
 
 ## End-to-end walkthrough
 
@@ -127,6 +130,10 @@ curl -sS -H "X-API-Key: $HESURROGATE_API_KEY" -H "Content-Type: application/json
 - `GET /api/federation/{task}/aggregations` lists summaries newest-first;
   `GET .../aggregations/{id}` returns the full `federation.json` document plus `files`.
 
+These HTTP routes implement the plaintext coordinator aggregation (with optional one-shot
+Gaussian DP). The threshold-encrypted alternative lives in
+`hesurrogate.federation.encrypted` and is described in the next section.
+
 ### 4. Coordinator: compile the draft into a bundle
 
 The draft is compiled by the existing bundle compile route, not a second endpoint:
@@ -243,6 +250,124 @@ missing `client.zip`/`preprocessor.joblib`/`manifest.json`, and it refuses to ov
 non-empty `--out` directory. `upload-key` refuses to run before `keygen` and never reads or
 prints the private key. `predict` refuses `--proba` on regressors before any request is sent.
 The CLI never prints API keys, private keys or feature values; it prints only metadata JSON.
+
+## Encrypted aggregation with OpenFHE (threshold CKKS/BFV)
+
+`hesurrogate.federation.encrypted` runs the federation round with no plaintext model weights
+or predictions at the aggregator. It uses the `OpenFHEBackend` threshold backend
+(`pip install 'hesurrogate[openfhe]'`; linux x86_64 manylinux_2_34 wheel on CPython 3.11).
+See also the [crypto backends guide](backends).
+
+```python
+from hesurrogate.adapters import get_fhe_estimator
+from hesurrogate.core.split import SplitFHEPipeline
+from hesurrogate.federation import (
+    EncryptedFederationAggregator, EncryptedFederationSession,
+    decrypt_aggregated_parameters, export_model_card,
+)
+
+party_ids = ["silo-a", "silo-b", "silo-c"]
+# 1. Setup: one DKG run; each silo keeps its own secret share.
+session = EncryptedFederationSession.create(
+    party_ids, scheme="CKKS", batch_size=16, multiplicative_depth=1
+)
+# The aggregator receives only the public context (never party shares):
+aggregator = EncryptedFederationAggregator(
+    session.backend, session.export_public_context()
+)
+
+# 2. Each silo trains locally and exports a ModelCard; only weights are encrypted.
+def local_card_for(party, X, y):
+    pipeline = SplitFHEPipeline(
+        [("estimator", get_fhe_estimator("LogisticRegression", n_bits=4, max_iter=300))]
+    ).fit(X, y)
+    return export_model_card(
+        pipeline.fhe_estimator,
+        feature_names=["f0", "f1", "f2", "f3"],
+        dtypes=["float64"] * 4,
+        party_id=party,
+    )
+
+cards = {party: local_card_for(party, X_party[party], y_party[party]) for party in party_ids}
+contributions = [
+    session.encrypt_parameters(party, card).to_bytes()
+    for party, card in cards.items()
+]
+
+# 3. Aggregator computes the encrypted weighted average (depth 0/1).
+aggregate = aggregator.aggregate_parameters(
+    contributions, weights={"silo-a": 1.0, "silo-b": 2.0, "silo-c": 3.0}
+)
+
+# 4. Every silo produces a partial decryption; the quorum fuses shares.
+shares = [session.decryption_share(party, aggregate) for party in party_ids]
+result = decrypt_aggregated_parameters(
+    session.backend,
+    aggregate,
+    {party: session.party_material(party) for party in party_ids},
+)
+global_card, global_estimator = result.card, result.estimator
+```
+
+For tree ensembles / XGBoost, local models have no averageable parameter vector; the
+encrypted payload is the silo's **out-of-fold prediction vector** (here
+`local_probabilities[party]` is a local model's `predict_proba` output on shared rows):
+
+```python
+contributions = [
+    session.encrypt_predictions(
+        party, local_probabilities[party], model_family="DecisionTreeClassifier"
+    )
+    for party in party_ids
+]
+aggregate = aggregator.aggregate_predictions(
+    contributions, weights={"silo-a": 2.0, "silo-b": 1.0, "silo-c": 1.0}
+)
+averaged_predictions = session.decrypt_predictions(aggregate)
+```
+
+Key properties:
+
+- **DKG / shares** — OpenFHE multiparty key generation creates one shared public key; each
+  silo keeps a 0600 JSON share (`save_party_share` / `load_party_share`) and the aggregator
+  holds only the public context (`EncryptedFederationAggregator` has no party shares). Public
+  key material and contribution/aggregate envelopes contain no secret bytes.
+- **Encrypted uploads** — `EncryptedContribution` and `EncryptedAggregate` are JSON envelopes
+  (base64 ciphertexts + public metadata). Parameter layouts must match across silos
+  (feature schema, shapes, dtypes, classes, task/architecture); predictions must match in
+  shape. Local plaintext data never crosses the boundary.
+- **Homomorphic weighted average** — depth-0 `EvalAdd` plus one plaintext-scalar
+  multiplication per contribution (`homomorphic_scale`); CKKS accepts real parameters, BFV
+  is exact-integer only.
+- **Full-threshold collective decryption** — OpenFHE's Python bindings require every party
+  share; `threshold = participants`, and combining fewer shares raises
+  `EncryptedAggregationError`. No DP noise is added on this path: the encrypted aggregate
+  is the exact weighted average up to CKKS approximation error.
+
+Measured on the development host with the 3-silo demo
+(`env -u PYTHONPATH ./.venv/bin/python benchmarks/g43_encrypted_federation.py`,
+snapshot `benchmarks/g43_encrypted_federation.json`):
+
+| Measurement | Value |
+| :--- | :---: |
+| 3-silo DKG key generation | 0.018 s |
+| 3 local HESurrogate logistic fits | 1.04 s |
+| encrypt one 5-parameter vector | 3.6 ms |
+| homomorphic weighted aggregation | 9.6 ms |
+| 3 decryption shares | 33.3 ms |
+| collective decrypt + reconstruct | 36.2 ms |
+| plaintext weighted aggregation (reference) | 0.14 ms |
+| public context / aggregate envelope | 351,693 B / 351,798 B |
+| max abs coefficient error vs plaintext | 1.8 × 10⁻⁵ |
+| accuracy (encrypted / plaintext) | 0.9917 / 0.9917 |
+| tree prediction max abs error | 2.9 × 10⁻⁵ |
+| tree accuracy (encrypted / plaintext) | 0.9000 / 0.9000 |
+
+These are real encrypted OpenFHE executions (no simulation). **Limitations:** the encrypted
+path is a core-library SDK flow and is not yet exposed on the control-plane HTTP API or Web
+UI; full-threshold decryption requires all participating silos (no t-of-n subset); the tree
+path decrypts the averaged prediction vector (soft vote) rather than reconstructing a
+portable tree bundle; and BFV supports integers only.
 
 ## DP parameter guide and guarantees (F3)
 

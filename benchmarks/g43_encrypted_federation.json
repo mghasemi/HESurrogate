@@ -1,0 +1,65 @@
+{
+  "all_accuracy_differences_zero": true,
+  "backend": "openfhe",
+  "generated_at": "2026-12-27T00:40:51Z",
+  "linear_parameter_aggregation": {
+    "accuracy_difference": 0.0,
+    "aggregate_bytes": 351798,
+    "batch_size": 16,
+    "coefficients_max_abs_error": 1.8007268336672766e-05,
+    "collective_decrypt_and_reconstruct_s": 0.03619,
+    "decryption_shares": 3,
+    "decryption_shares_s": 0.03332,
+    "dkg_s": 0.0177,
+    "dp": "none",
+    "encrypt_s": 0.00356,
+    "encrypted_accuracy": 0.9916666666666667,
+    "encrypted_contribution_bytes": [
+      351522,
+      351522,
+      351522
+    ],
+    "homomorphic_aggregate_s": 0.00961,
+    "label_agreement": 1.0,
+    "local_fit_3_silos_s": 1.0363,
+    "multiplicative_depth": 1,
+    "parties": [
+      "silo-a",
+      "silo-b",
+      "silo-c"
+    ],
+    "plaintext_accuracy": 0.9916666666666667,
+    "plaintext_aggregation_s": 0.00014,
+    "public_context_bytes": 351693,
+    "scheme": "CKKS",
+    "weights": {
+      "silo-a": 1.0,
+      "silo-b": 2.0,
+      "silo-c": 3.0
+    }
+  },
+  "openfhe_available": true,
+  "tree_prediction_aggregation": {
+    "dp": "none",
+    "encrypted_accuracy": 0.9,
+    "label_agreement": 0.9833333333333333,
+    "local_fit_3_silos_s": 0.001,
+    "max_abs_probability_error": 2.9298411814426828e-05,
+    "parties": [
+      "tree-a",
+      "tree-b",
+      "tree-c"
+    ],
+    "plaintext_accuracy": 0.9,
+    "prediction_shape": [
+      120,
+      2
+    ],
+    "scheme": "CKKS",
+    "weights": {
+      "tree-a": 2.0,
+      "tree-b": 1.0,
+      "tree-c": 1.0
+    }
+  }
+}

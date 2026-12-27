@@ -473,6 +473,42 @@ and `npm run lint` clean (zero warnings).
 **F6.6 totals.** Fast tier **506** tests, Tier-2 **17** tests, **523** collected; Vitest
 **86** tests / 14 files; `ruff check .` clean; `sphinx -b html -W --keep-going` succeeded.
 
+## Encrypted threshold aggregation with OpenFHE (CKKS/BFV)
+
+The plaintext federation path (`FederatedAggregator`, the HTTP API and the Web UI) remains
+the coordinator-trust default. For deployments that cannot give the aggregator plaintext
+weights, `hesurrogate/federation/encrypted.py` wires the federation round to
+`OpenFHEBackend` (`[openfhe]` extra):
+
+1. **Setup** — `EncryptedFederationSession.create` runs OpenFHE multiparty DKG; every silo
+   keeps its secret share (`save_party_share`, 0600 JSON) and the aggregator receives only
+   the public context (`EncryptedFederationAggregator`).
+2. **Local fit / upload** — silos fit locally, export a `ModelCard`, and upload an
+   `EncryptedContribution` JSON envelope. Linear/GLM and `torch_state` cards send encrypted
+   flattened parameters (`flatten_model_card`, chunked by `batch_size`); tree/XGBoost cards
+   send encrypted out-of-fold predictions (`encrypt_predictions`, soft vote).
+3. **Encrypted aggregation** — parameter contributions are scaled and summed
+   homomorphically (`homomorphic_scale` + `homomorphic_add`, depth-0/1); prediction
+   contributions are averaged the same way. The layout gate rejects mismatched feature
+   schemas, shapes, dtypes, classes or task/architecture before any crypto call.
+4. **Collective decryption** — each silo produces a `decryption_share`; the aggregator fuses
+   the full set into the plaintext vector and reconstructs the global `ModelCard` +
+   estimator (`decrypt_aggregated_parameters`). No DP noise is added on this path.
+
+Measured 2026-12-27 on the dev host (`benchmarks/g43_encrypted_federation.py`, snapshot
+`benchmarks/g43_encrypted_federation.json`), 3 silos, OpenFHE 1.6.2.0.22.4, CKKS batch size
+16 depth 1: DKG 0.0177 s; encrypt 5 parameters 3.6 ms; weighted aggregation 9.6 ms; 3
+decryption shares 33.3 ms; fusion + reconstruction 36.2 ms; public context 351,693 B;
+aggregate envelope 351,798 B; max abs coefficient error vs plaintext 1.80e-5; accuracy
+encrypted/plaintext 0.9917/0.9917 (label agreement 1.0); tree prediction max abs error
+2.93e-5, tree accuracy 0.9000/0.9000 (label agreement 0.9833). Zero DP accuracy
+degradation (no DP noise applied).
+
+Known gaps: the encrypted path is a core-library flow only (no control-plane HTTP route or
+Web UI toggle yet); OpenFHE Python bindings expose full-threshold decryption so every
+participating silo share is required (no t-of-n subset); the tree path returns the averaged
+prediction vector rather than a portable tree bundle; BFV accepts integer data only.
+
 ## Deliberate non-goals
 
 - No training on encrypted data, no DP-SGD, no local DP, no secure aggregation, no threshold or

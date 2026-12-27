@@ -6,6 +6,44 @@ All notable changes to HESurrogate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added — Encrypted federated aggregation over OpenFHE (G4.3)
+
+- `hesurrogate/federation/encrypted.py` (re-exported from `hesurrogate.federation`):
+  - `EncryptedFederationSession.create(party_ids, scheme=, batch_size=, multiplicative_depth=)`
+    runs OpenFHE DKG; each silo keeps a `party_material` secret share (0600 JSON via
+    `save_party_share` / `load_party_share`) and the aggregator receives only
+    `export_public_context()`.
+  - `EncryptedContribution` / `EncryptedAggregate` JSON envelopes (base64 ciphertexts +
+    public metadata; no secret bytes) with strict schema validation and
+    `EncryptedFederationAggregator` (public context only, no secret shares).
+  - Parameter path for linear/GLM and `torch_state` neural cards: deterministic
+    `flatten_model_card` / `reconstruct_model_card`, chunked CKKS/BFV encryption
+    (`encrypt_parameters`/`encrypt_model_parameters`), encrypted weighted average via
+    `homomorphic_scale` + `homomorphic_add` (`aggregate_parameters`), full-threshold
+    decryption shares (`decryption_share`) fused with `combine_decryption_shares` /
+    `decrypt_aggregated_parameters`, rebuilding a validated `ModelCard` + estimator.
+  - Prediction path for tree ensembles / XGBoost: `encrypt_predictions` →
+    `aggregate_predictions` → `decrypt_aggregated_predictions` returns the encrypted
+    weighted-averaged soft-vote predictions.
+  - Schema gate over feature names/dtypes/shapes/classes/task/architecture; weights
+    normalized and validated; `bfv` requires integer values.
+  - No DP noise: encrypted aggregation recovers the plaintext weighted average up to
+    CKKS approximation error (measured max abs coefficient error 1.8e-5).
+- Tests: `tests/federation/test_encrypted_aggregate.py` — 10 fast (codec, envelopes,
+  weights/layout/refusal matrix, share files, import boundary) + 3 `fhe_execute`
+  (3-silo CKKS linear aggregation matching plaintext on labels/accuracy, 3-silo tree
+  encrypted prediction averaging, 2-silo torch_state parameter aggregation). Measured
+  snapshot/benchmark `benchmarks/g43_encrypted_federation.py` → `.json` + `.md`:
+  3-silo DKG 0.0177 s, encrypt 3.6 ms, aggregate 9.6 ms, collective decrypt 36.2 ms,
+  encrypted/plaintext accuracy both 0.9917 (label agreement 1.0), tree accuracy both
+  0.9000 (max abs probability error 2.9e-5), zero DP accuracy degradation.
+- Docs: encrypted aggregation section + measured table in
+  `docs/guides/multi-client.md`; API reference entry; CHANGELOG/AGENTS updated.
+  Encrypted path is a core SDK flow (not yet on the HTTP API/Web UI); OpenFHE
+  full-threshold requires every silo share (no t-of-n subset); tree path releases
+  averaged predictions, not a portable tree bundle. Suite: 575 fast / 26 gating Tier-2 +
+  2 experimental / 603 collected / 86 Vitest.
+
 ### Added — OpenFHE threshold CKKS/BFV backend (G4.2)
 
 - `hesurrogate/backends/openfhe.py`: `OpenFHEBackend` (`name="openfhe"`,

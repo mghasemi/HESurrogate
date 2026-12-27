@@ -81,10 +81,10 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-26, measured on the dev host): **565** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **23**
+Current suite size (2026-12-26, measured on the dev host): **575** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **26**
 release-gating Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus
-**2** `experimental` interop-gate tests (Rust crate build, TFHE-rs abort probe), **590**
+**2** `experimental` interop-gate tests (Rust crate build, TFHE-rs abort probe), **603**
 collected; plus **86** Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
@@ -792,6 +792,31 @@ the Docs.
   `fhe_execute`); guide `docs/guides/backends.md` updated with capability matrix,
   DKG/aggregation example and measured table. Suite: 565 fast / 23 gating Tier-2 +
   2 experimental / 590 collected / 86 Vitest; ruff and Sphinx `-W` clean.
+- **Gradual plan — G4.3 complete (encrypted federated aggregation over OpenFHE).**
+  `hesurrogate/federation/encrypted.py` (+ `hesurrogate.federation` exports):
+  `EncryptedFederationSession.create(party_ids, scheme=, batch_size=, multiplicative_depth=)`
+  runs DKG; silos retain 0600 party share files (`save_party_share`/`load_party_share`)
+  and the aggregator (`EncryptedFederationAggregator`) holds only the public context.
+  `EncryptedContribution`/`EncryptedAggregate` JSON envelopes (base64 ciphertexts,
+  public metadata, strict schema); parameter path (`flatten_model_card`,
+  `reconstruct_model_card`, `encrypt_parameters`/`encrypt_model_parameters`,
+  `aggregate_parameters`, `decryption_share`/`combine_decryption_shares`/
+  `decrypt_aggregated_parameters`) for linear/GLM and `torch_state`; prediction path
+  (`encrypt_predictions`, `aggregate_predictions`, `decrypt_aggregated_predictions`) for
+  tree ensembles/XGBoost soft-vote averaging; schema/weights gates; CKKS real, BFV
+  integer. Full-threshold only (every party share required); no DP noise -> measured max
+  abs coefficient error 1.8e-5 and zero accuracy degradation. Benchmark
+  `benchmarks/g43_encrypted_federation.py` -> `.json`+`.md`: 3-silo CKKS DKG 0.0177 s,
+  encrypt 3.6 ms, aggregate 9.6 ms, 3 shares 33.3 ms, decrypt+reconstruct 36.2 ms,
+  encrypted/plaintext accuracy 0.9917/0.9917 (label agreement 1.0); tree accuracy
+  0.9000/0.9000 (max abs prob error 2.9e-5). Tests:
+  `tests/federation/test_encrypted_aggregate.py` (10 fast + 3 `fhe_execute`:
+  3-silo linear vs plaintext, tree predictions, 2-silo torch_state). Docs:
+  `docs/guides/multi-client.md` section + measured table; API index; CHANGELOG.
+  Suite: 575 fast / 26 gating Tier-2 + 2 experimental / 603 collected / 86 Vitest;
+  ruff and Sphinx `-W` clean. Gap recorded: encrypted path is core SDK only (HTTP API /
+  Web UI still plaintext aggregation); tree path yields averaged predictions, not a
+  portable tree bundle; no t-of-n subset decryption.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a
