@@ -98,6 +98,7 @@ onnxconverter-common==1.16.0
 onnxmltools==1.17.0
 onnxoptimizer==0.3.13
 onnxruntime==1.18.0
+openfhe==1.6.2.0.22.4
 opentelemetry-api==1.46.2
 packaging==26.4
 pandas==2.0.3

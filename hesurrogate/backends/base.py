@@ -220,6 +220,7 @@ class CryptoBackend(ABC):
 
     name: ClassVar[str] = ""
     ciphertext_format: ClassVar[str | None] = None
+    optional_extra: ClassVar[str | None] = None
 
     @classmethod
     @abstractmethod

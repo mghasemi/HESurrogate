@@ -125,6 +125,7 @@ Design choices that are deliberate, not incidental:
 | **Compilation & verification** | calibration inputset, compile provenance, plaintext / simulated / encrypted decision gate with two keygens | [`docs/guides/compiling-and-verification.md`](docs/guides/compiling-and-verification.md) |
 | **Bundles & registry** | `.hebundle` (client.zip, server.zip, preprocessor, manifest, SHA-256), recompilation hook, architecture-blocked promotion | [`docs/guides/bundles-and-registry.md`](docs/guides/bundles-and-registry.md) |
 | **Serving runtime** | client crypto SDK, server FHE runtime, framed ciphertext protocol, FastAPI host, hybrid multi-segment runtime with key policy | [`docs/guides/serving.md`](docs/guides/serving.md) · [`docs/guides/hybrid-models.md`](docs/guides/hybrid-models.md) |
+| **Crypto backends** | `CryptoBackend`/`KeyPolicy` abstraction, Concrete ML single-key TFHE adapter, OpenFHE threshold CKKS/BFV DKG + encrypted aggregation + collective decryption | [`docs/guides/backends.md`](docs/guides/backends.md) |
 | **Explainability** | simulation-backed permutation importance, PDP/ALE, Sobol/Morris/δ sensitivity, conformal intervals, float-vs-simulated fidelity reports | [`docs/guides/explainability.md`](docs/guides/explainability.md) |
 | **Federation** | restricted `.modelcard` import, plaintext aggregation + opt-in one-shot Gaussian DP, client CLI, `.hepayloads`, evaluation-key caching | [`docs/guides/multi-client.md`](docs/guides/multi-client.md) |
 | **Control plane + Web UI** | FastAPI control plane (datasets/EDA, search jobs, compile, gates, registry, keys, inference, projects), React/Vite SPA, cohort EDA pages | [`docs/api-design.md`](docs/api-design.md) · [`docs/webui-design.md`](docs/webui-design.md) |
@@ -228,6 +229,7 @@ env -u PYTHONPATH ./.venv/bin/python -m sphinx -b html -W --keep-going docs docs
 | [`docs/guides/compiling-and-verification.md`](docs/guides/compiling-and-verification.md) | calibration, compilation, verification gate |
 | [`docs/guides/bundles-and-registry.md`](docs/guides/bundles-and-registry.md) | `.hebundle` layout, provenance, recompilation, architecture-gated registry |
 | [`docs/guides/serving.md`](docs/guides/serving.md) | client SDK, FHE runtime, wire format, control plane, refused workflows |
+| [`docs/guides/backends.md`](docs/guides/backends.md) | `CryptoBackend` interface, shared `KeyPolicy`, Concrete ML adapter, OpenFHE threshold CKKS/BFV backend |
 | [`docs/guides/hybrid-models.md`](docs/guides/hybrid-models.md) | hybrid multi-segment models, bundles, runtime and key policy |
 | [`docs/guides/explainability.md`](docs/guides/explainability.md) | simulated explainability, sensitivity, conformal intervals, fidelity reports |
 | [`docs/guides/interoperability.md`](docs/guides/interoperability.md) | Rust export and the TFHE-rs version gate (experimental, non-gating) |

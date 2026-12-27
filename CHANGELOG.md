@@ -6,6 +6,34 @@ All notable changes to HESurrogate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added — OpenFHE threshold CKKS/BFV backend (G4.2)
+
+- `hesurrogate/backends/openfhe.py`: `OpenFHEBackend` (`name="openfhe"`,
+  formats `CKKS`/`BFV`, optional extra `openfhe`): sequential OpenFHE multiparty DKG
+  (`dkg_session`, `generate_key_material` lead/session convenience,
+  `dkg_party_materials`), shared global public context export
+  (`export_public_context`; CryptoContext + joined PublicKey envelope), public/secret
+  key-material JSON serialization, homomorphic addition and plaintext-scalar
+  multiplication (CKKS real, BFV exact integer), and full-threshold collective
+  decryption (`threshold_decrypt_share` lead/main + `combine_decryption_shares`); batch
+  encryption/decryption for single-party keys. Capabilities advertise threshold, DKG,
+  homomorphic add/scale and encrypted aggregation; model circuit compilation and
+  re-encryption remain `BackendNotSupportedError`.
+- Registry now registers `openfhe`; `CryptoBackend.optional_extra` and the
+  availability error name the `hesurrogate[openfhe]` extra. Missing dependency raises a
+  clear `BackendError` naming the extra; importing `hesurrogate.backends` still imports
+  neither `openfhe`, `concrete` nor `torch`.
+- Dependencies/docs: `openfhe>=1.6.2,<1.7` in `[openfhe]` and
+  `requirements-extras.txt` (lock path `openfhe==1.6.2.0.22.4` for CPython 3.11);
+  `KeyPolicy` validates OpenFHE backend/format/scheme compatibility; guide
+  `docs/guides/backends.md` gains the OpenFHE section, capability matrix and measured
+  table.
+- Tests: `tests/backends/test_openfhe_backend.py` — 4 fast (registry/capabilities,
+  policy/constructor, key-material schema, unsupported ops/dependency error) + 3
+  `fhe_execute` (3-party CKKS weighted aggregation + collective decryption + reload,
+  BFV exact integer aggregation + type guards, CKKS single-key round-trip). Suite:
+  565 fast / 23 gating Tier-2 + 2 experimental / 590 collected / 86 Vitest.
+
 ### Added — Cryptographic backend abstraction and key policy (G4.1)
 
 - **Backend interface** (`hesurrogate/backends/`): `CryptoBackend` ABC with

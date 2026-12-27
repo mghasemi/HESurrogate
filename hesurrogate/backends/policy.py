@@ -5,7 +5,7 @@
 ``max_input_bytes``) with backend-selection and multi-party requirements
 (``backend``, ``ciphertext_format``, ``require_threshold``, ``max_participants``,
 ``min_threshold``, ``allow_plaintext_key_storage``). One policy object can therefore
-gate both single-key Concrete ML serving and a future threshold OpenFHE backend.
+gate both single-key Concrete ML serving and threshold OpenFHE implementations.
 """
 
 from __future__ import annotations

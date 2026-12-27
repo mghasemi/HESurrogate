@@ -10,9 +10,12 @@
 #   eli5                 -> [extras] permutation importance, PDP, eli5 explainers
 #   matplotlib           -> [extras] plots embedded in Markdown/PDF reports
 #   category-encoders    -> [extras] client-side encoders (must stay OUTSIDE the FHE circuit)
-#   tqdm                 -> progress bars for long search runs
+#   tqdm                 -> [extras] progress bars for long search runs
+#   openfhe              -> [openfhe] threshold CKKS/BFV backend (linux x86_64 wheel,
+#                          manylinux_2_34; CPython 3.11 resolves 1.6.2.0.22.4)
 SALib>=1.4.7
 eli5>=0.13
 matplotlib>=3.7
 category-encoders>=2.6
 tqdm>=4.65
+openfhe>=1.6.2,<1.7

@@ -23,6 +23,7 @@ from hesurrogate.backends.concrete_ml import (
     ConcreteMLBackend,
     KeyRequestError,
 )
+from hesurrogate.backends.openfhe import OpenFHEBackend, OpenFHEDGKSession
 from hesurrogate.backends.policy import KeyPolicy, KeyPolicyError
 
 __all__ = [
@@ -43,6 +44,8 @@ __all__ = [
     "KeyPolicyError",
     "KeyRequest",
     "KeyRequestError",
+    "OpenFHEBackend",
+    "OpenFHEDGKSession",
     "available_backends",
     "get_backend",
     "register_backend",
@@ -51,7 +54,10 @@ __all__ = [
 #: Environment variable selecting the default backend when ``get_backend(None)`` is used.
 BACKEND_ENV = "HESURROGATE_CRYPTO_BACKEND"
 _DEFAULT_BACKEND = "concrete-ml"
-_REGISTRY: dict[str, type[CryptoBackend]] = {ConcreteMLBackend.name: ConcreteMLBackend}
+_REGISTRY: dict[str, type[CryptoBackend]] = {
+    ConcreteMLBackend.name: ConcreteMLBackend,
+    OpenFHEBackend.name: OpenFHEBackend,
+}
 
 
 def register_backend(name: str, backend_cls: type[CryptoBackend]) -> None:
@@ -82,8 +88,15 @@ def get_backend(name: str | None = None, **kwargs: Any) -> CryptoBackend:
             f"unknown crypto backend {selected!r}; registered: {sorted(_REGISTRY)}"
         )
     if not backend_cls.is_available():
+        extra = getattr(backend_cls, "optional_extra", None)
+        hint = (
+            f"; install the optional extra with `pip install 'hesurrogate[{extra}]'`"
+            if extra
+            else ""
+        )
         raise BackendNotSupportedError(
             f"crypto backend {selected!r} is registered but its dependency is not installed"
+            f"{hint}"
         )
     return backend_cls(**kwargs)
 

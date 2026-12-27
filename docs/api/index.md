@@ -45,6 +45,7 @@ a compiled-concrete wheel.
    hesurrogate.backends.base
    hesurrogate.backends.policy
    hesurrogate.backends.concrete_ml
+   hesurrogate.backends.openfhe
 ```
 
 ## Compiler

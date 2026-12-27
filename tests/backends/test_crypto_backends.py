@@ -48,6 +48,7 @@ def _material(backend: ConcreteMLBackend | None = None) -> KeyMaterial:
 def test_registry_lists_and_instantiates_concrete_backend(monkeypatch):
     available = available_backends()
     assert available["concrete-ml"] is True
+    assert available["openfhe"] is True
     backend = get_backend("concrete-ml")
     assert isinstance(backend, ConcreteMLBackend)
     assert backend.capabilities().to_dict() == {
@@ -64,7 +65,7 @@ def test_registry_lists_and_instantiates_concrete_backend(monkeypatch):
     assert get_backend() is not None
     monkeypatch.setenv("HESURROGATE_CRYPTO_BACKEND", "concrete-ml")
     assert get_backend(None).name == "concrete-ml"
-    monkeypatch.setenv("HESURROGATE_CRYPTO_BACKEND", "openfhe")
+    monkeypatch.setenv("HESURROGATE_CRYPTO_BACKEND", "not-a-backend")
     with pytest.raises(BackendNotSupportedError, match="unknown crypto backend"):
         get_backend(None)
 
@@ -377,7 +378,7 @@ def test_backend_modules_import_without_concrete_or_torch():
         "import hesurrogate.backends\n"
         "import hesurrogate.runtime.client\n"
         "import hesurrogate.runtime.server\n"
-        "bad=[m for m in sys.modules if m.split('.')[0] in ('concrete','torch')]\n"
+        "bad=[m for m in sys.modules if m.split('.')[0] in ('concrete','torch','openfhe')]\n"
         "assert not bad, bad\n"
         "print('ok')\n"
     )

@@ -24,7 +24,9 @@ uv pip install --python .venv/bin/python hesurrogate==0.1.0
 ```
 
 Optional extras: `hesurrogate[extras]` (sensitivity analysis, plots, encoders),
-`hesurrogate[api]` (FastAPI control plane), `hesurrogate[mcp]`, `hesurrogate[mlflow]`.
+`hesurrogate[api]` (FastAPI control plane), `hesurrogate[mcp]`, `hesurrogate[mlflow]`,
+`hesurrogate[openfhe]` (threshold CKKS/BFV backend: DKG, encrypted vector aggregation
+and collective decryption; linux x86_64 manylinux_2_34 wheel).
 The wheel ships the `hesurrogate` library and `hesurrogate_mcp`; the `api/` control plane and
 `webui/` SPA are repository host applications, not packaged in the wheel.
 
@@ -62,7 +64,7 @@ This cuts the environment from ~6.2 GB to ~2.2 GB without changing behaviour.
 | File | Contents | Who needs it |
 | :--- | :--- | :--- |
 | `requirements-core.txt` | `concrete-ml==1.9.0`, `concrete-python==2.10.0`, `numpy==1.26.4`, `pandas==2.0.3`, `scikit-learn==1.5.0`, `scipy`, `joblib`, `cloudpickle`, `requests`, `SKSurrogate` | library installs (`pip install hesurrogate`) |
-| `requirements-extras.txt` | SALib, eli5, matplotlib, category-encoders, tqdm | explainability, sensitivity, plots |
+| `requirements-extras.txt` | SALib, eli5, matplotlib, category-encoders, tqdm, openfhe | explainability, sensitivity, plots, OpenFHE threshold backend |
 | `requirements-api.txt` | FastAPI, uvicorn, python-multipart | control plane (`api/`), Web UI |
 | `requirements-dev.txt` | all of the above + pytest, xdist, httpx, pygments, ruff | contributors, CI, Docker |
 | `requirements-docs.txt` | Sphinx + MyST + autodoc import surface (no FHE binary) | building this documentation |

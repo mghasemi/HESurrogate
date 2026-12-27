@@ -81,10 +81,10 @@ Both entries are in `.gitignore` by the owner's explicit choice. Never "helpfull
 
 ## Testing discipline
 
-Current suite size (2026-12-26, measured on the dev host): **561** fast-tier tests
-(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **20**
+Current suite size (2026-12-26, measured on the dev host): **565** fast-tier tests
+(`pytest -m "not fhe_compile and not fhe_execute and not experimental"`), **23**
 release-gating Tier-2 tests (`(fhe_compile or fhe_execute) and not experimental`) plus
-**2** `experimental` interop-gate tests (Rust crate build, TFHE-rs abort probe), **583**
+**2** `experimental` interop-gate tests (Rust crate build, TFHE-rs abort probe), **590**
 collected; plus **86** Vitest tests (14 files) in `webui/`.
 The per-phase "Measured:" counts below are snapshots from when each phase landed, not the
 current total.
@@ -773,6 +773,25 @@ the Docs.
   `fhe="simulate"`). Suite: 561 fast / 20 gating Tier-2 + 2 experimental / 583 collected
   / 86 Vitest; ruff and Sphinx `-W` clean. Phase 3 parent #1168 closed (G3.1/G3.2 both
   complete; no G3.3 exists in the plan).
+- **Gradual plan — G4.2 complete (OpenFHE threshold CKKS/BFV backend).**
+  `hesurrogate/backends/openfhe.py`: `OpenFHEBackend` (`name="openfhe"`, formats
+  `CKKS`/`BFV`, `optional_extra="openfhe"`), lazy OpenFHE import, sequential multiparty
+  DKG (`dkg_session`; `generate_key_material` returns lead/session convenience +
+  `dkg_party_materials`), shared public context export (`export_public_context`),
+  public/secret key-material JSON serialization, homomorphic add + plaintext-scalar
+  multiply (CKKS real; BFV exact integer), full-threshold collective decryption
+  (`threshold_decrypt_share` lead/main + `combine_decryption_shares`; all party shares
+  required because OpenFHE Python bindings expose full-threshold, not t-of-n), and
+  single-party encrypt/decrypt. Model circuit compile/evaluate/save/load and
+  re-encryption remain `BackendNotSupportedError`. Registry registers `openfhe`; missing
+  wheel errors name `hesurrogate[openfhe]`. `openfhe>=1.6.2,<1.7` declared in `[openfhe]`
+  + requirements-extras (lock `openfhe==1.6.2.0.22.4`); measured on dev host: 3-party
+  CKKS DKG 0.032 s, encrypt 8.5 ms, scale 6.0 ms, 3-way add 11.9 ms, share 25.9 ms,
+  fusion 11.1 ms, public context 1,050,980 B; BFV DKG 0.021 s, exact integer result
+  `[532, 1064, 1596]`. Tests: `tests/backends/test_openfhe_backend.py` (4 fast + 3
+  `fhe_execute`); guide `docs/guides/backends.md` updated with capability matrix,
+  DKG/aggregation example and measured table. Suite: 565 fast / 23 gating Tier-2 +
+  2 experimental / 590 collected / 86 Vitest; ruff and Sphinx `-W` clean.
 - **Cross-phase facts worth carrying forward.**
   * PBS/TLU counts **do** exist on the compiled circuit (`circuit.programmable_bootstrap_count`,
     `circuit.statistics`); they are absent only from the traced op-graph. Say which object a

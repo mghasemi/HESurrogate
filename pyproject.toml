@@ -102,6 +102,13 @@ mlflow = [
 mcp = [
     "mcp>=2",
 ]
+# Threshold CKKS/BFV backend (OpenFHE). Optional: `OpenFHEBackend` imports the
+# `openfhe` extension lazily and a missing wheel raises an error naming this extra.
+# The PyPI wheel is CPython 3.11+ linux x86_64 (manylinux_2_34); Python 3.11 resolves
+# openfhe 1.6.2.0.22.4.
+openfhe = [
+    "openfhe>=1.6.2,<1.7",
+]
 # Documentation build (the Sphinx stack only; Read the Docs installs
 # requirements-docs.txt, which also carries the import surface autodoc needs).
 docs = [
